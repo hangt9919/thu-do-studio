@@ -1,0 +1,160 @@
+"use strict";
+// Free generation chain, run from the browser. Each step tries several sources; when one is out of quota or
+// fails, the next one is tried. Keys come from this device only (Settings).
+window.GEN = (() => {
+  const GRADIO = "https://cdn.jsdelivr.net/npm/@gradio/client@2.7.2/dist/index.min.js";
+  let mod = null;
+  const client = async (space, token) => {
+    mod = mod || await import(GRADIO);
+    return mod.Client.connect(space, token ? { hf_token: token } : {});
+  };
+
+  const STYLES = {
+    di_tiec: ["Đi tiệc", "an evening party / wedding guest look"], di_lam: ["Đi làm", "a smart office look"],
+    dao_pho: ["Dạo phố", "a casual weekend street-style look"], hen_ho: ["Hẹn hò", "a sweet date-night look"],
+    tet: ["Tết / lễ hội", "a Vietnamese Lunar New Year look"], di_bien: ["Đi biển", "a beach vacation look"],
+  };
+  const MOTIONS = {
+    xoay: ["Xoay nhẹ khoe dáng", "She slowly turns her body left then right to show the outfit, then faces the camera and smiles softly."],
+    buoc: ["Bước tới camera", "She walks slowly toward the camera with a natural model walk, then stops and poses."],
+    xoe: ["Xoay một vòng", "She does one graceful full spin so the skirt flows, then stops facing the camera."],
+    tao_dang: ["Đổi 2–3 dáng", "She changes between two or three natural fashion poses: hand on hip, looking down at the outfit, then looking at the camera."],
+    chinh_ao: ["Chỉnh áo, vuốt tóc", "She lightly adjusts the outfit and tucks her hair behind her ear, then looks at the camera with a gentle smile."],
+  };
+  const KIND = { ao: ["Top", "upper_body", "top"], duoi: ["Bottom", "lower_body", "bottoms"], dam: ["Dress/Suit", "dresses", "dress"], dai: ["Dress/Suit", "dresses", "long floor-length dress"] };
+  const NEG = "bright tones, overexposed, static, blurred details, subtitles, worst quality, low quality, ugly, extra fingers, poorly drawn hands, poorly drawn face, deformed, changing clothes, changing pattern, watermark, text";
+
+  const videoPrompt = m => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
+    (MOTIONS[m] || MOTIONS.xoay)[1] + " Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people.";
+  const part2Prompt = m => { const ks = Object.keys(MOTIONS); const m2 = ks[(ks.indexOf(m) + 2) % ks.length]; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
+
+  const isQuota = e => /quota|zerogpu|exceeded|429|rate limit|too many|limit: 0|resource_exhausted|gpu task aborted/i.test(String(e && (e.message || e.title || e)) + JSON.stringify(e || {}));
+  const errText = e => (e && (e.message || e.title)) || String(e);
+
+  async function toBlob(out) {
+    const url = typeof out === "string" ? out : (out && (out.url || (out.video && out.video.url) || out.path));
+    if (!url) throw new Error("không có kết quả");
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("tải kết quả lỗi " + r.status);
+    return r.blob();
+  }
+
+  // ------------------------------------------------ try-on providers: (modelBlob, outfit, keys) -> Blob
+  const tryon = [
+    ["WeShop (không tốn lượt HF)", async (model, o, k) => {
+      const c = await client("WeShopAI/WeShopAI-Virtual-Try-On", k.hf);
+      const r = await c.predict("/generate_image", { main_image: o.main, background_image: model });
+      return toBlob(r.data[0]);
+    }],
+    ["Miragic (không tốn lượt HF)", async (model, o, k) => {
+      const c = await client("Miragic-AI/Miragic-Virtual-Try-On", k.hf);
+      const r = await c.predict("/virtual_tryon", { human_img: model, garment_img: o.main, garment_type: (KIND[o.kind] || KIND.dam)[0] });
+      return toBlob(r.data[0]);
+    }],
+    ["IDM-VTON (token)", (m, o, k) => idm("jallenjia/Change-Clothes-AI", m, o, k.hf, true)],
+    ["IDM-VTON (không đăng nhập)", (m, o) => idm("jallenjia/Change-Clothes-AI", m, o, null, true)],
+    ["IDM-VTON bản gốc", (m, o) => idm("yisol/IDM-VTON", m, o, null, false)],
+  ];
+  async function longMask(model) {
+    const img = await createImageBitmap(model);
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#fff"; g.fillRect(c.width * .30, c.height * .19, c.width * .40, c.height * .78);
+    return new Promise(r => c.toBlob(r, "image/png"));
+  }
+  async function idm(space, model, o, token, withCat) {
+    if (token === undefined || (withCat && token === "")) throw new Error("chưa có HF token");
+    const kind = KIND[o.kind] || KIND.dam;
+    const long = o.kind === "dai";
+    const editor = { background: model, layers: long ? [await longMask(model)] : [], composite: null };
+    if (space.includes("jallenjia")) editor.id = null;
+    const c = await client(space, token || undefined);
+    const args = { dict: editor, garm_img: o.main, garment_des: o.note || kind[2], is_checked: !long, is_checked_crop: false, denoise_steps: 30, seed: 42 };
+    if (withCat) args.category = kind[1];
+    const r = await c.predict("/tryon", args);
+    return toBlob(r.data[0]);
+  }
+
+  // ------------------------------------------------ video providers: (start, end|null, prompt, keys) -> Blob
+  const wanR3 = tok => async (s, e, p, k) => {
+    if (tok && !k.hf) throw new Error("chưa có HF token");
+    const c = await client("r3gm/wan2-2-fp8da-aoti-preview", tok ? k.hf : null);
+    const r = await c.predict("/generate_video", { input_image: s, last_image: e || null, prompt: p, steps: 6, negative_prompt: NEG,
+      duration_seconds: 4, guidance_scale: 1, guidance_scale_2: 1, seed: Math.floor(Math.random() * 1e5), randomize_seed: false, quality: 6,
+      scheduler: "UniPCMultistep", flow_shift: 3, frame_multiplier: 32, video_component: true, safe_mode: true, enable_safety_checker: true });
+    return toBlob(r.data[0]);
+  };
+  const wanFast = tok => async (s, e, p, k) => {
+    if (tok && !k.hf) throw new Error("chưa có HF token");
+    const c = await client("zerogpu-aoti/wan2-2-fp8da-aoti-faster", tok ? k.hf : null);
+    const r = await c.predict("/generate_video", { input_image: s, prompt: p, steps: 6, negative_prompt: NEG, duration_seconds: 4,
+      guidance_scale: 1, guidance_scale_2: 1, seed: Math.floor(Math.random() * 1e5), randomize_seed: false });
+    return toBlob(r.data[0]);
+  };
+  const videoAI = [
+    ["Wan 2.2 mượt 32 hình/giây (token)", wanR3(true)],
+    ["Wan 2.2 (token)", wanFast(true)],
+    ["Wan 2.2 mượt (không đăng nhập)", wanR3(false)],
+    ["Wan 2.2 (không đăng nhập)", wanFast(false)],
+    ["Wan 2.1 nhanh", async (s, e, p, k) => { const c = await client("multimodalart/wan2-1-fast", k.hf); const r = await c.predict("/generate_video", { input_image: s, prompt: p, height: 832, width: 480, negative_prompt: NEG, duration_seconds: 3, guidance_scale: 1, steps: 4, seed: 42, randomize_seed: true }); return toBlob(r.data[0]); }],
+    ["LTX-Video", async (s, e, p, k) => { const c = await client("Lightricks/ltx-video-distilled", k.hf); const r = await c.predict("/image_to_video", { prompt: p, negative_prompt: "worst quality, inconsistent motion, blurry, jittery, distorted, changing clothes", input_image_filepath: s, input_video_filepath: null, height_ui: 768, width_ui: 448, mode: "image-to-video", duration_ui: 3, ui_frames_to_use: 9, seed_ui: 42, randomize_seed: true, ui_guidance_scale: 1, improve_texture_flag: true }); return toBlob(r.data[0]); }],
+  ];
+
+  async function chain(list, label, args, log) {
+    const errs = [];
+    for (const [name, fn] of list) {
+      try {
+        log(`${label}: thử ${name}…`);
+        const out = await fn(...args);
+        if (out && out.size) { log(`${label}: xong bằng ${name}`); return { blob: out, by: name }; }
+        errs.push(name + ": không có kết quả");
+      } catch (e) {
+        const q = isQuota(e);
+        errs.push(`${name}: ${q ? "hết lượt" : errText(e).slice(0, 120)}`);
+        log(`${label}: ${name} ${q ? "hết lượt" : "lỗi (" + errText(e).slice(0, 120) + ")"} → nguồn khác`);
+      }
+    }
+    return { blob: null, err: errs.join("; ") };
+  }
+
+  // ------------------------------------------------ Gemini text (Interactions API)
+  async function writeText(job, keys, log) {
+    const outs = job.outfits.map(o => o.note || (KIND[o.kind] || KIND.dam)[2]).join("; ");
+    const fallback = () => {
+      const line = { di_tiec: "Set đi tiệc xinh xỉu", di_lam: "Đi làm vẫn phải xinh", dao_pho: "Dạo phố nhẹ nhàng", hen_ho: "Hẹn hò là phải xinh", tet: "Diện Tết thật xinh", di_bien: "Đi biển mặc gì đây" }[job.style] || "Phối đồ cùng nàng";
+      const q = job.outfits.length > 1 ? "Nàng chọn bộ số mấy? 👇" : "Nàng chấm bộ này mấy điểm? 👇";
+      return { line, caption: `${job.name || line} ✨\nMặc lên là xinh, phối thêm giày và phụ kiện là đủ bộ.\n\n${q}\n\n#phoido #outfit #tudocuanang` };
+    };
+    if (!keys.gemini) return fallback();
+    const ask = `Bạn làm nội dung cho fanpage thời trang 'Tủ Đồ Của Nàng'. Video thử đồ: ${job.outfits.length} bộ (${outs}), phong cách ${(STYLES[job.style] || ["", ""])[0]}, tên: ${job.name}. line: 1 dòng chữ trên video, 3-6 chữ tiếng Việt, không emoji. caption: 2 câu mô tả tự nhiên, 1 câu hỏi kéo bình luận (xuống dòng trống trước câu hỏi), rồi 4-5 hashtag có #tudocuanang. Không nhắc AI, không bịa giá.`;
+    for (const model of ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]) {
+      try {
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": keys.gemini, "Api-Revision": "2026-05-20" },
+          body: JSON.stringify({ model, input: ask, response_format: { type: "text", mime_type: "application/json", schema: { type: "object", properties: { line: { type: "string" }, caption: { type: "string" } }, required: ["line", "caption"] } } }),
+        });
+        if (!r.ok) { log(`Gemini ${model}: lỗi ${r.status}`); continue; }
+        const j = await r.json();
+        for (const st of j.steps || []) if (st.type === "model_output") for (const c of st.content || []) if (c.type === "text") {
+          const d = JSON.parse(c.text); if (d.line && d.caption) return { line: d.line.trim(), caption: d.caption.trim() };
+        }
+      } catch (e) { log("Gemini lỗi: " + errText(e).slice(0, 100)); }
+    }
+    return fallback();
+  }
+
+  // last frame of a video blob, as PNG blob
+  async function lastFrame(blob) {
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.src = URL.createObjectURL(blob);
+    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error("đọc video lỗi")); });
+    v.currentTime = Math.max(0, v.duration - 0.06);
+    await new Promise(res => { v.onseeked = res; });
+    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    URL.revokeObjectURL(v.src);
+    return new Promise(r => c.toBlob(r, "image/png"));
+  }
+
+  return { STYLES, MOTIONS, KIND, tryon, videoAI, chain, videoPrompt, part2Prompt, writeText, lastFrame, isQuota };
+})();

@@ -1,0 +1,258 @@
+"use strict";
+(() => {
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const ST = { cho_tao: "Chưa tạo", dang_tao: "Đang tự tạo…", cho_duyet: "Chờ duyệt", xong: "Đã duyệt", loi: "Tạm dừng" };
+  const RUN = new Set();
+  let KEYS = {}, LIB = [], DEF = null, SELM = null, model = null, outfits = [], JOBS = [], SEL = null, BGP = null, BGB = null;
+  const urls = new Map();
+  const url = b => { if (!b) return ""; if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
+
+  function toast(t, ms = 2400) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), ms); }
+  function pick(accept, multiple) { return new Promise(res => { const p = $("#picker"); p.accept = accept; p.multiple = !!multiple; p.value = ""; p.onchange = () => res([...p.files]); p.click(); }); }
+  async function shrink(file, max = 2048) {   // images → JPEG ≤ max px (keeps uploads light)
+    const bm = await createImageBitmap(file);
+    const s = Math.min(1, max / Math.max(bm.width, bm.height));
+    if (s === 1 && file.size < 4e6 && /jpeg|png|webp/.test(file.type)) return file;
+    const c = document.createElement("canvas"); c.width = Math.round(bm.width * s); c.height = Math.round(bm.height * s);
+    c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height);
+    return new Promise(r => c.toBlob(r, "image/jpeg", 0.93));
+  }
+  function dropZone(el, accept, onFiles, multiple) {
+    el.onclick = async () => onFiles(await pick(accept, multiple));
+    el.ondragover = e => { e.preventDefault(); el.classList.add("over"); };
+    el.ondragleave = () => el.classList.remove("over");
+    el.ondrop = e => { e.preventDefault(); el.classList.remove("over"); onFiles([...e.dataTransfer.files]); };
+  }
+  const opts = (sel, obj, val) => { sel.innerHTML = Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${Array.isArray(v) ? v[0] : v}</option>`).join(""); };
+
+  // ---------------------------------------------------------------- settings
+  async function loadKeys() {
+    KEYS = (await DB.get("keys")) || {};
+    $("#hfState").textContent = KEYS.hf ? "✓ đã lưu" : "chưa có";
+    $("#gemState").textContent = KEYS.gemini ? "✓ đã lưu" : "chưa có";
+    if (!KEYS.hf) $("#cfg").hidden = false;
+  }
+  $("#cfgBtn").onclick = () => { $("#cfg").hidden = !$("#cfg").hidden; };
+  $("#cfgSave").onclick = async () => {
+    const h = $("#hfTok").value.trim(), g = $("#gemKey").value.trim();
+    if (h) KEYS.hf = h; if (g) KEYS.gemini = g;
+    await DB.set("keys", KEYS); $("#hfTok").value = ""; $("#gemKey").value = ""; await loadKeys(); $("#cfg").hidden = true; toast("Đã lưu trên máy này");
+  };
+  $("#cfgClear").onclick = async () => { if (!confirm("Xóa token và key khỏi trình duyệt này?")) return; KEYS = {}; await DB.set("keys", KEYS); loadKeys(); };
+
+  // ---------------------------------------------------------------- model library
+  async function seedLibrary() {
+    if ((await DB.models()).length) return;
+    try {
+      const list = await (await fetch("models/models.json")).json();
+      for (let i = 0; i < list.length; i++) {
+        const blob = await (await fetch("models/" + list[i].file)).blob();
+        const id = "seed-" + (i + 1);
+        await DB.putModel({ id, name: list[i].name, blob, order: i });
+        if (list[i].default) await DB.set("defaultModel", id);
+      }
+    } catch (e) { console.warn(e); }
+  }
+  async function loadLib(pickId) {
+    LIB = await DB.models(); DEF = await DB.get("defaultModel");
+    if (!LIB.find(m => m.id === DEF) && LIB.length) DEF = LIB[0].id;
+    $("#lib").innerHTML = LIB.map(m => `<div class="m ${m.id === SELM ? "sel" : ""}" data-id="${m.id}"><img src="${url(m.blob)}">${m.id === DEF ? '<span class="star">★ </span>' : ""}${esc(m.name)}</div>`).join("");
+    $("#lib").querySelectorAll(".m").forEach(x => x.onclick = () => choose(x.dataset.id));
+    if (pickId !== false && LIB.length) choose(pickId || SELM || DEF);
+  }
+  function choose(id) {
+    const m = LIB.find(x => x.id === id); if (!m) return;
+    SELM = id; model = m.blob;
+    $("#modelDrop").innerHTML = `<img src="${url(m.blob)}">`;
+    $("#modelTag").textContent = `Đang dùng: ${m.name}${id === DEF ? " (mặc định)" : ""}`;
+    $("#lib").querySelectorAll(".m").forEach(x => x.classList.toggle("sel", x.dataset.id === id));
+  }
+  dropZone($("#modelDrop"), "image/*", async f => { if (!f[0]) return; model = await shrink(f[0]); SELM = null; $("#modelDrop").innerHTML = `<img src="${url(model)}">`; $("#modelTag").textContent = "Ảnh mới tải lên (chưa có trong thư viện)"; $("#lib").querySelectorAll(".m").forEach(x => x.classList.remove("sel")); });
+  $("#addModel").onclick = async () => {
+    if (SELM || !model) return toast("Tải 1 ảnh người mẫu mới vào ô trên trước");
+    const name = prompt("Đặt tên cho ảnh này (VD: Phòng khách)", "Người mẫu mới"); if (name === null) return;
+    const id = "m-" + Date.now(); await DB.putModel({ id, name, blob: model, order: Date.now() }); await loadLib(id); toast("Đã thêm vào thư viện");
+  };
+  $("#setDefault").onclick = async () => {
+    if (!SELM) { if (!model) return; const id = "m-" + Date.now(); await DB.putModel({ id, name: "Ảnh tải lên", blob: model, order: Date.now() }); SELM = id; }
+    await DB.set("defaultModel", SELM); await loadLib(SELM); toast("Đã đặt làm mặc định");
+  };
+  $("#delModel").onclick = async () => {
+    if (!SELM) return; if (LIB.length <= 1) return toast("Phải giữ ít nhất 1 người mẫu");
+    if (!confirm("Xóa ảnh này khỏi thư viện?")) return; await DB.delModel(SELM); SELM = null; await loadLib();
+  };
+  // background panel
+  $("#presets").innerHTML = Object.entries(BG.PRESETS).map(([k, v]) => `<button class="small" data-p="${k}">${v[0]}</button>`).join("");
+  $("#presets").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { BGP = b.dataset.p; BGB = null; $("#presets").querySelectorAll("button").forEach(x => x.classList.toggle("main", x === b)); $("#bgDrop").textContent = "Bấm hoặc kéo thả ảnh nền"; if (!$("#bgName").value) $("#bgName").value = b.textContent; });
+  dropZone($("#bgDrop"), "image/*", async f => { if (!f[0]) return; BGB = await shrink(f[0], 2400); BGP = null; $("#bgDrop").innerHTML = `<img src="${url(BGB)}" style="max-height:110px">`; $("#presets").querySelectorAll("button").forEach(x => x.classList.remove("main")); });
+  $("#bgScale").oninput = e => $("#scaleVal").textContent = e.target.value + "%";
+  $("#openBg").onclick = () => { if (!model) return toast("Chọn người mẫu trước"); $("#bgPanel").hidden = false; };
+  $("#closeBg").onclick = () => $("#bgPanel").hidden = true;
+  $("#makeBg").onclick = async () => {
+    if (!BGP && !BGB) return toast("Chọn nền có sẵn hoặc tải ảnh nền");
+    const b = $("#makeBg"); b.disabled = true; b.textContent = "Đang đổi nền…";
+    try {
+      const blob = await BG.swap(model, { preset: BGP, bgBlob: BGB, scale: +$("#bgScale").value / 100 });
+      const id = "m-" + Date.now(); await DB.putModel({ id, name: $("#bgName").value || "Nền mới", blob, order: Date.now() });
+      $("#bgPanel").hidden = true; $("#bgName").value = ""; BGP = BGB = null; $("#bgDrop").textContent = "Bấm hoặc kéo thả ảnh nền";
+      await loadLib(id); toast("Đã thêm người mẫu nền mới");
+    } catch (e) { console.error(e); toast("Đổi nền lỗi: " + (e.message || e), 4000); }
+    b.disabled = false; b.textContent = "Tạo người mẫu nền mới";
+  };
+
+  // ---------------------------------------------------------------- new job form
+  function renderOutfits() {
+    $("#outfits").innerHTML = "";
+    outfits.forEach((o, i) => {
+      const d = document.createElement("div"); d.className = "outfit";
+      d.innerHTML = `<div class="row"><b>Bộ ${i + 1}</b>${outfits.length > 1 ? `<button class="small" data-rm>Xóa</button>` : ""}</div>
+        <label>Ảnh bộ đồ (rõ, đủ cả bộ)</label><div class="drop" data-main>${o.main ? `<img src="${url(o.main)}">` : "Bấm hoặc kéo thả ảnh bộ đồ"}</div>
+        <label>Loại đồ</label><select data-kind>
+          <option value="dam" ${o.kind === "dam" ? "selected" : ""}>Đầm / váy (ngắn, tới gối)</option>
+          <option value="dai" ${o.kind === "dai" ? "selected" : ""}>Đầm dài / áo dài (chấm gót)</option>
+          <option value="ao" ${o.kind === "ao" ? "selected" : ""}>Áo (phần trên)</option>
+          <option value="duoi" ${o.kind === "duoi" ? "selected" : ""}>Quần / chân váy</option></select>
+        <label>Ghi chú (không bắt buộc, tiếng Anh càng tốt)</label><input type="text" data-note value="${esc(o.note)}" placeholder="VD: white ao dai, pink butterfly print">`;
+      dropZone(d.querySelector("[data-main]"), "image/*", async f => { if (f[0]) { o.main = await shrink(f[0]); renderOutfits(); } });
+      d.querySelector("[data-note]").oninput = e => o.note = e.target.value;
+      d.querySelector("[data-kind]").onchange = e => o.kind = e.target.value;
+      const rm = d.querySelector("[data-rm]"); if (rm) rm.onclick = () => { outfits.splice(i, 1); renderOutfits(); };
+      $("#outfits").appendChild(d);
+    });
+  }
+  $("#addOutfit").onclick = () => { outfits.push({ main: null, note: "", kind: "dam" }); renderOutfits(); };
+  $("#create").onclick = async () => {
+    if (!model) return toast("Chọn người mẫu");
+    const outs = outfits.filter(o => o.main); if (!outs.length) return toast("Thêm ít nhất 1 ảnh bộ đồ");
+    const fmt = document.querySelector("input[name=fmt]:checked").value;
+    if (fmt === "chon_bo" && outs.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
+    const job = { id: Date.now(), created: new Date().toLocaleString("vi-VN"), name: $("#name").value.trim() || "Bộ sưu tập mới",
+      style: $("#style").value, motion: $("#motion").value, length: $("#length").value, format: fmt,
+      text: $("#text").value.trim(), caption: "", approved: false, log: [], model,
+      outfits: outs.map(o => ({ main: o.main, kind: o.kind, note: o.note, look: null, clips: [] })), finals: [] };
+    await DB.putJob(job);
+    outfits = [{ main: null, note: "", kind: "dam" }]; renderOutfits(); $("#name").value = ""; $("#text").value = "";
+    SEL = job.id; await loadJobs(); $("#detail").scrollIntoView({ behavior: "smooth" });
+    run(job.id);
+  };
+
+  // ---------------------------------------------------------------- pipeline
+  async function run(id) {
+    if (RUN.has(id)) return;
+    RUN.add(id); let lock = null;
+    try { lock = navigator.wakeLock && await navigator.wakeLock.request("screen"); } catch (e) {}
+    const job = await DB.job(id); job.error = ""; job.log = job.log || [];
+    const save = async () => { await DB.putJob(job); if (SEL === id) renderDetail(job); renderList(); };
+    const log = async m => { job.log.push(new Date().toLocaleTimeString("vi-VN").slice(0, 5) + " " + m); job.log = job.log.slice(-60); await save(); };
+    try {
+      for (let i = 0; i < job.outfits.length; i++) {
+        const o = job.outfits[i];
+        if (!o.look) {
+          const r = await GEN.chain(GEN.tryon, `Bộ ${i + 1} ảnh`, [job.model, o, KEYS], log);
+          if (!r.blob) throw new Error(`Bộ ${i + 1}: mọi nguồn ảnh đều hết lượt/lỗi. Thử lại sau vài giờ.`);
+          o.look = r.blob; await save();
+        }
+        if (!o.clips.length) {
+          const p1 = GEN.videoPrompt(job.motion);
+          let r = await GEN.chain(GEN.videoAI, `Bộ ${i + 1} video`, [o.look, null, p1, KEYS], log);
+          if (!r.blob) { await log(`Bộ ${i + 1}: hết lượt video AI → làm chuyển động ảnh (không AI)`); o.clips = [await RENDER.stillVideo(o.look)]; await save(); continue; }
+          o.clips = [r.blob]; await save();
+          if (job.length === "dai") {
+            const last = await GEN.lastFrame(r.blob);
+            const r2 = await GEN.chain(GEN.videoAI.slice(0, 4), `Bộ ${i + 1} video phần 2`, [last, o.look, GEN.part2Prompt(job.motion), KEYS], log);
+            if (r2.blob) { o.clips.push(r2.blob); await log(`Bộ ${i + 1}: đã nối 2 đoạn thành video dài`); }
+            else await log(`Bộ ${i + 1}: phần 2 hết lượt, dùng 1 đoạn`);
+            await save();
+          }
+        }
+      }
+      if (!job.text || !job.caption) {
+        const t = await GEN.writeText(job, KEYS, log);
+        if (!job.text) job.text = t.line; if (!job.caption) job.caption = t.caption; await save();
+      }
+      await render(job, log);
+    } catch (e) { console.error(e); job.error = e.message || String(e); await log("Dừng: " + job.error); }
+    finally { RUN.delete(id); lock && lock.release && lock.release().catch(() => {}); await save(); }
+  }
+  async function render(job, log) {
+    await log("Ghép video… (giữ trang này mở)");
+    job.finals = await RENDER.build(job, p => { const bar = document.querySelector(`#prog-${job.id} i`); if (bar) bar.style.width = Math.round(p * 100) + "%"; });
+    job.approved = false;
+    await log("Xong! Xem video và bấm Duyệt.");
+  }
+
+  // ---------------------------------------------------------------- list + detail
+  const status = j => RUN.has(j.id) ? "dang_tao" : j.approved ? "xong" : (j.finals || []).length ? "cho_duyet" : j.error ? "loi" : "cho_tao";
+  async function loadJobs() { JOBS = await DB.jobs(); renderList(); const j = JOBS.find(x => x.id === SEL); if (j) renderDetail(j); else $("#detail").hidden = true; }
+  function renderList() {
+    const el = $("#jobs");
+    if (!JOBS.length) { el.innerHTML = '<span class="muted">Chưa có bộ nào.</span>'; return; }
+    el.innerHTML = JOBS.map(j => `<div class="job ${j.id === SEL ? "sel" : ""}" data-id="${j.id}"><img src="${url(j.outfits[0].look || j.outfits[0].main)}">
+      <div style="flex:1;min-width:0"><b>${esc(j.name)}</b><span class="muted">${j.outfits.length} bộ · ${esc(RENDER.FORMATS[j.format])} · ${esc(j.created)}</span></div>
+      <span class="chip ${status(j)}">${ST[status(j)]}</span></div>`).join("");
+    el.querySelectorAll(".job").forEach(x => x.onclick = async () => { SEL = +x.dataset.id; await loadJobs(); $("#detail").scrollIntoView({ behavior: "smooth" }); });
+  }
+  function hint(j) {
+    return { cho_tao: "Bấm <b>Tạo tự động</b> để app làm ảnh + video.", dang_tao: "App đang tự làm (ảnh → video → chữ → ghép). Mỗi bộ khoảng 2–4 phút, giữ trang mở.",
+      loi: "Tạm dừng vì các nguồn free hết lượt hoặc lỗi. Bấm <b>Chạy tiếp</b> sau ít giờ, phần đã xong được giữ lại.",
+      cho_duyet: "Xem video. Ưng thì bấm <b>Duyệt video</b> để lấy caption; chưa ưng thì đổi chữ/kiểu rồi Ghép lại, hoặc Làm lại ảnh/video.",
+      xong: "Đã duyệt. Tải video và copy caption để đăng (chọn nhạc thư viện Facebook lúc đăng)." }[status(j)];
+  }
+  function renderDetail(j) {
+    const box = $("#detail"); box.hidden = false; const st = status(j);
+    box.innerHTML = `<div class="btns" style="justify-content:space-between"><h2 style="margin:0">${esc(j.name)}</h2><span class="chip ${st}">${ST[st]}</span></div>
+      <div class="hint">${hint(j)}</div>
+      ${st === "dang_tao" ? `<div class="progress" id="prog-${j.id}"><i></i></div>` : ""}
+      ${["cho_tao", "loi"].includes(st) ? `<p class="btns"><button class="main" id="runBtn">${(j.log || []).length ? "Chạy tiếp" : "Tạo tự động"}</button></p>` : ""}
+      ${(j.log || []).length ? `<details ${st === "dang_tao" ? "open" : ""}><summary class="muted">Nhật ký</summary><div class="autolog">${esc(j.log.join("\n"))}</div></details>` : ""}
+      ${j.outfits.map((o, i) => `<h3>Bộ ${i + 1}</h3><div class="grid3">
+        <div class="slot"><span class="ttl">Bộ đồ</span><img src="${url(o.main)}"></div>
+        <div class="slot"><span class="ttl">Ảnh mặc đồ</span>${o.look ? `<img src="${url(o.look)}"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
+        <div class="slot"><span class="ttl">Video</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") + `<button class="small" data-redo="clips" data-i="${i}">Làm lại</button>` : `<div class="empty" data-up="clips" data-i="${i}">Chưa có · bấm để tự tải clip lên</div>`}</div>
+      </div>`).join("")}
+      <h3>Ghép video</h3>
+      <div class="formats">${Object.entries(RENDER.FORMATS).map(([k, v]) => `<label><input type="radio" name="dfmt" value="${k}" ${k === j.format ? "checked" : ""}>${v}</label>`).join("")}</div>
+      <label>Chữ trên video (1 dòng ngắn)</label><input type="text" id="dText" maxlength="40" value="${esc(j.text)}">
+      <p class="btns"><button id="reRender" ${st === "dang_tao" || !j.outfits.every(o => o.clips.length) ? "disabled" : ""}>Ghép lại</button></p>
+      ${(j.finals || []).length ? `<h3>Video thành phẩm</h3><div class="btns">${j.finals.map(f => `<div class="final"><video src="${url(f.blob)}" controls playsinline></video>
+        <a href="${url(f.blob)}" download="${esc(f.name)}">Tải ${esc(f.name)}</a></div>`).join("")}</div>
+        ${st === "cho_duyet" ? `<p><button class="main" id="approve">Duyệt video</button></p>` : ""}` : ""}
+      ${st === "xong" ? `<h3>Caption</h3><textarea class="caption" id="capBox">${esc(j.caption)}</textarea><p class="btns"><button class="main" id="copyCap">Copy caption</button></p>` : ""}
+      <p class="btns"><button class="small" id="reuse">Dùng người mẫu này cho bộ mới</button><button class="small" id="del" style="margin-left:auto;background:#fbe9e9;color:#a33">Xóa bộ này</button></p>`;
+    const rb = $("#runBtn"); if (rb) rb.onclick = () => run(j.id);
+    box.querySelectorAll("[data-redo]").forEach(b => b.onclick = async () => {
+      if (!confirm("Bỏ kết quả này để làm lại?")) return;
+      const o = j.outfits[+b.dataset.i]; if (b.dataset.redo === "look") { o.look = null; o.clips = []; } else o.clips = [];
+      j.finals = []; j.approved = false; await DB.putJob(j); run(j.id);
+    });
+    box.querySelectorAll("[data-up]").forEach(b => b.onclick = async () => {
+      const kind = b.dataset.up, f = (await pick(kind === "look" ? "image/*" : "video/*"))[0]; if (!f) return;
+      const o = j.outfits[+b.dataset.i]; if (kind === "look") o.look = await shrink(f, 2400); else o.clips = [f];
+      await DB.putJob(j); loadJobs();
+    });
+    $("#reRender").onclick = async () => {
+      j.format = document.querySelector("input[name=dfmt]:checked").value; j.text = $("#dText").value.trim();
+      if (j.format === "chon_bo" && j.outfits.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
+      RUN.add(j.id); renderDetail(j);
+      const log = async m => { j.log.push(new Date().toLocaleTimeString("vi-VN").slice(0, 5) + " " + m); await DB.putJob(j); };
+      try { await render(j, log); } catch (e) { toast("Ghép lỗi: " + e.message, 4000); }
+      RUN.delete(j.id); await DB.putJob(j); loadJobs();
+    };
+    const ap = $("#approve"); if (ap) ap.onclick = async () => { j.approved = true; await DB.putJob(j); loadJobs(); };
+    const cc = $("#copyCap"); if (cc) cc.onclick = async () => { j.caption = $("#capBox").value; await DB.putJob(j); try { await navigator.clipboard.writeText(j.caption); toast("Đã copy caption"); } catch (e) { $("#capBox").select(); toast("Bấm giữ để copy"); } };
+    $("#reuse").onclick = () => { model = j.model; SELM = null; $("#modelDrop").innerHTML = `<img src="${url(model)}">`; $("#modelTag").textContent = "Người mẫu của bộ " + j.name; $("#newCard").scrollIntoView({ behavior: "smooth" }); };
+    $("#del").onclick = async () => { if (!confirm("Xóa hẳn bộ này?")) return; await DB.delJob(j.id); SEL = null; loadJobs(); };
+  }
+
+  // ---------------------------------------------------------------- init
+  (async () => {
+    opts($("#style"), GEN.STYLES, "dao_pho"); opts($("#motion"), GEN.MOTIONS, "xoay");
+    $("#formats").innerHTML = Object.entries(RENDER.FORMATS).map(([k, v]) => `<label><input type="radio" name="fmt" value="${k}" ${k === "don" ? "checked" : ""}>${v}</label>`).join("");
+    outfits = [{ main: null, note: "", kind: "dam" }]; renderOutfits();
+    await loadKeys(); await seedLibrary(); await loadLib(); await loadJobs();
+    // jobs that were running when the page closed → mark paused
+    for (const j of JOBS) if (!j.finals?.length && (j.log || []).length && !j.error && !RUN.has(j.id)) { j.error = "Trang bị đóng giữa chừng"; await DB.putJob(j); }
+    renderList();
+  })();
+})();
