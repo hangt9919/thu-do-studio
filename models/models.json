@@ -1,0 +1,22 @@
+[
+ {
+  "file": "m1.jpg",
+  "name": "Phòng ngủ (gốc)",
+  "default": true
+ },
+ {
+  "file": "m2.jpg",
+  "name": "Studio kem",
+  "default": false
+ },
+ {
+  "file": "m3.jpg",
+  "name": "Phòng khách",
+  "default": false
+ },
+ {
+  "file": "m4.jpg",
+  "name": "Căn hộ sàn gỗ",
+  "default": false
+ }
+]
