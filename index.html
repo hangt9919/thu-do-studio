@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thử Đồ Studio</title>
+<meta name="description" content="Thả ảnh bộ đồ, app tự tạo ảnh người mẫu mặc đồ và video reel. Free.">
+<meta name="theme-color" content="#7a263a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Playfair+Display:wght@700&display=swap&subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Thử Đồ Studio</h1>
+  <span class="sub">Ảnh người mẫu + ảnh bộ đồ → video reel</span>
+  <button id="cfgBtn" class="ghost">Cài đặt</button>
+</header>
+
+<section class="card" id="cfg" hidden>
+  <h2>Kết nối free</h2>
+  <p class="muted">Key chỉ lưu trong trình duyệt của máy này, không gửi đi đâu ngoài Hugging Face / Google.</p>
+  <label>Hugging Face token (free, 5 phút GPU/ngày; quyền "Read") · <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">lấy token</a></label>
+  <input type="password" id="hfTok" placeholder="hf_…" autocomplete="off"><span class="state" id="hfState"></span>
+  <label>Gemini API key (không bắt buộc, để viết chữ + caption) · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">lấy key</a></label>
+  <input type="password" id="gemKey" placeholder="AIza… / AQ.…" autocomplete="off"><span class="state" id="gemState"></span>
+  <p class="btns"><button class="main" id="cfgSave">Lưu</button><button id="cfgClear">Xóa key trên máy này</button></p>
+</section>
+
+<main>
+  <section class="card" id="newCard">
+    <h2>Tạo bộ sưu tập mới</h2>
+    <label>Tên (để bạn dễ nhớ)</label>
+    <input type="text" id="name" placeholder="VD: Áo dài Tết, váy đi tiệc…">
+
+    <label>Người mẫu (bấm để chọn nền · ★ mặc định)</label>
+    <div class="lib" id="lib"></div>
+    <div class="drop" id="modelDrop">Bấm hoặc kéo thả ảnh người mẫu</div>
+    <p class="btns tight"><span class="muted grow" id="modelTag"></span>
+      <button class="small" id="openBg">Đổi nền…</button>
+      <button class="small" id="setDefault">Đặt mặc định</button>
+      <button class="small" id="addModel">Thêm ảnh vừa tải vào thư viện</button>
+      <button class="small" id="delModel">Xóa khỏi thư viện</button></p>
+    <div id="bgPanel" class="panel" hidden>
+      <b>Đổi nền cho người mẫu đang chọn</b> <span class="muted">(chạy trên máy, free)</span>
+      <label>Nền có sẵn</label><div class="btns" id="presets"></div>
+      <label>Hoặc ảnh nền của bạn (chụp dọc càng tốt)</label>
+      <div class="drop small" id="bgDrop">Bấm hoặc kéo thả ảnh nền</div>
+      <label>Cỡ người mẫu trên ảnh nền thật: <b id="scaleVal">85%</b></label>
+      <input type="range" id="bgScale" min="55" max="100" value="85">
+      <label>Tên nền</label><input type="text" id="bgName" placeholder="VD: Shop trắng">
+      <p class="btns"><button class="main" id="makeBg">Tạo người mẫu nền mới</button><button id="closeBg">Đóng</button></p>
+    </div>
+
+    <h3>Bộ đồ</h3>
+    <div id="outfits"></div>
+    <button class="small" id="addOutfit">+ Thêm bộ đồ</button>
+
+    <label>Phong cách</label><select id="style"></select>
+    <label>Chuyển động trong video</label><select id="motion"></select>
+    <label>Độ dài mỗi bộ</label>
+    <select id="length"><option value="dai">Dài ~8 giây (nối 2 đoạn, tốn 2 lượt)</option><option value="ngan">Ngắn ~4 giây (1 lượt)</option></select>
+    <label>Kiểu video</label><div class="formats" id="formats"></div>
+    <label>Chữ trên video: 1 dòng ngắn (để trống thì app tự viết)</label>
+    <input type="text" id="text" maxlength="40" placeholder="VD: Áo dài trắng đón Tết">
+    <p></p>
+    <button class="main wide" id="create">Tạo &amp; chạy tự động</button>
+    <p class="muted">Mỗi bộ mất khoảng 2–4 phút. Cứ để trang mở (đừng tắt màn hình điện thoại).</p>
+  </section>
+
+  <section class="col">
+    <div class="card">
+      <h2>Danh sách</h2>
+      <div class="jobs" id="jobs"><span class="muted">Chưa có bộ nào.</span></div>
+    </div>
+    <div class="card" id="detail" hidden></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<input type="file" id="picker" hidden>
+<script src="js/store.js"></script>
+<script src="js/gen.js"></script>
+<script src="js/render.js"></script>
+<script src="js/bg.js"></script>
+<script src="js/app.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</body>
+</html>
