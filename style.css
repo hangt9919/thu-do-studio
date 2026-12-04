@@ -68,3 +68,5 @@ a{color:var(--wine)}
 .toast.on{opacity:1}
 .progress{height:6px;background:var(--blush);border-radius:4px;overflow:hidden;margin:6px 0}
 .progress i{display:block;height:100%;background:var(--wine);width:0;transition:width .3s}
+.busy{position:sticky;bottom:0;z-index:8;background:#2a4fa3;color:#fff;text-align:center;font-size:14px;font-weight:600;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+@media(max-width:600px){header h1{font-size:21px}header .sub{flex-basis:100%;order:3}.formats{grid-template-columns:1fr}.btns button.small{padding:8px 10px}}
