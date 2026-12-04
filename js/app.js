@@ -133,7 +133,7 @@
       $("#cfg").hidden = false; $("#cfg").scrollIntoView({ behavior: "smooth" }); return;
     }
     const job = { id: Date.now(), created: new Date().toLocaleString("vi-VN"), name: $("#name").value.trim() || "Bộ sưu tập mới",
-      style: $("#style").value, motion: $("#motion").value, length: $("#length").value, format: fmt, vsrc,
+      style: $("#style").value, acc: $("#acc").checked, motion: $("#motion").value, length: $("#length").value, format: fmt, vsrc,
       text: $("#text").value.trim(), caption: "", approved: false, log: [], model,
       outfits: outs.map(o => ({ main: o.main, kind: o.kind, note: o.note, look: null, clips: [] })), finals: [] };
     await DB.putJob(job);
@@ -164,6 +164,15 @@
           const r = await GEN.chain(GEN.tryon, `Bộ ${i + 1} ảnh`, [job.model, o, KEYS], log);
           if (!r.blob) throw new Error(`Bộ ${i + 1}: mọi nguồn ảnh đều hết lượt/lỗi. Thử lại sau vài giờ.`);
           o.look = r.blob; await save();
+        }
+        if ((job.acc || o.wantAcc) && !o.accDone) {   // shoes, jewellery, bag + makeup; the model's own face is put back
+          const r = await GEN.chain(GEN.accessories, `Bộ ${i + 1} phụ kiện`, [o.look, GEN.accPrompt(job.style), KEYS], log);
+          if (r.blob) {
+            let img = r.blob;
+            try { const f = await FACE.keep(o.look, r.blob); if (f) { img = f; await log(`Bộ ${i + 1}: đã giữ lại gương mặt gốc`); } } catch (e) { console.warn(e); }
+            o.plain = o.look; o.look = img;
+          } else await log(`Bộ ${i + 1}: hết lượt phụ kiện, dùng ảnh không phụ kiện`);
+          o.accDone = true; await save();
         }
         if (!o.clips.length && job.vsrc === "tay") continue;   // the user brings the clip (Flow, Kling…)
         if (!o.clips.length) {
@@ -228,7 +237,7 @@
       ${(j.log || []).length ? `<details ${st === "dang_tao" ? "open" : ""}><summary class="muted">Nhật ký</summary><div class="autolog">${esc(j.log.join("\n"))}</div></details>` : ""}
       ${j.outfits.map((o, i) => `<h3>Bộ ${i + 1}</h3><div class="grid3">
         <div class="slot"><span class="ttl">Bộ đồ</span><img src="${url(o.main)}"></div>
-        <div class="slot"><span class="ttl">Ảnh mặc đồ</span>${o.look ? `<img src="${url(o.look)}"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
+        <div class="slot"><span class="ttl">Ảnh mặc đồ${o.plain ? " (có phụ kiện)" : ""}</span>${o.look ? `<img src="${url(o.look)}"><div class="btns"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>${st === "dang_tao" ? "" : o.plain ? `<button class="small" data-acc="redo" data-i="${i}">Làm lại phụ kiện</button><button class="small" data-acc="off" data-i="${i}">Bỏ phụ kiện</button>` : `<button class="small" data-acc="add" data-i="${i}">Thêm phụ kiện</button>`}</div>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
         <div class="slot"><span class="ttl">Video${o.own ? " (clip của bạn)" : o.still ? " (ảnh chuyển động)" : ""}</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") +
           `<div class="btns">${j.vsrc === "tay" || o.own ? "" : `<button class="small" data-redo="clips" data-i="${i}">Làm lại bằng AI</button>`}<button class="small" data-up="clips" data-i="${i}">Thay bằng clip của tôi</button></div>`
           : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}</div>
@@ -254,14 +263,22 @@
     const rb = $("#runBtn"); if (rb) rb.onclick = () => run(j.id);
     box.querySelectorAll("[data-redo]").forEach(b => b.onclick = async () => {
       if (!confirm("Bỏ kết quả này để làm lại?")) return;
-      const o = j.outfits[+b.dataset.i]; if (b.dataset.redo === "look") { o.look = null; o.clips = []; } else o.clips = [];
+      const o = j.outfits[+b.dataset.i]; if (b.dataset.redo === "look") { o.look = null; o.plain = null; o.accDone = false; o.clips = []; } else o.clips = [];
       o.own = o.still = false;
       j.finals = []; j.approved = false; await DB.putJob(j); run(j.id);
+    });
+    box.querySelectorAll("[data-acc]").forEach(b => b.onclick = async () => {
+      const o = j.outfits[+b.dataset.i], a = b.dataset.acc, vid = o.clips.length && !o.own;
+      if (!confirm((a === "off" ? "Quay về ảnh không phụ kiện?" : "AI thêm giày, trang sức, túi (tốn khoảng 30 giây lượt HF)?") + (vid ? "\nVideo của bộ này sẽ được làm lại (tốn lượt video)." : ""))) return;
+      if (a === "off") { o.look = o.plain; o.plain = null; o.accDone = true; o.wantAcc = false; }
+      else { if (o.plain) o.look = o.plain; o.plain = null; o.accDone = false; o.wantAcc = true; }
+      if (!o.own) { o.clips = []; o.still = false; }
+      j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j); run(j.id);
     });
     box.querySelectorAll("[data-up]").forEach(b => b.onclick = async () => {
       const kind = b.dataset.up, f = (await pick(kind === "look" ? "image/*" : "video/*"))[0]; if (!f) return;
       const o = j.outfits[+b.dataset.i];
-      if (kind === "look") { o.look = await shrink(f, 2400); if (!o.own) o.clips = []; }
+      if (kind === "look") { o.look = await shrink(f, 2400); o.plain = null; o.accDone = true; if (!o.own) o.clips = []; }
       else {
         try { const v = await RENDER.vid(f); RENDER.drop(v); } catch (e) { return toast("Máy này không mở được clip đó. Tải bản .mp4 từ Flow nhé.", 4000); }
         o.clips = [f]; o.own = true; o.still = false;

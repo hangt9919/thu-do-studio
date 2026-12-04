@@ -75,6 +75,30 @@ window.GEN = (() => {
     return toBlob(r.data[0]);
   }
 
+  // ------------------------------------------------ accessories: (look, prompt, keys) -> Blob (shoes, jewellery, bag, makeup)
+  const ACC = {
+    di_tiec: "elegant strappy high-heeled sandals, sparkling drop earrings, a delicate necklace and a small evening clutch",
+    di_lam: "pointed-toe low-heel pumps, small stud earrings, a thin necklace and a structured handbag",
+    dao_pho: "chic strappy sandals, small pearl drop earrings, a delicate thin necklace and a small shoulder bag held in one hand",
+    hen_ho: "dainty heeled sandals, pearl drop earrings, a fine necklace and a small cute handbag",
+    tet: "elegant low heels, gold drop earrings, a gold bracelet and a small clutch",
+    di_bien: "flat sandals, small shell earrings and a woven straw bag",
+  };
+  const accPrompt = style => "Add matching accessories to this exact photo: " + (ACC[style] || ACC.dao_pho) +
+    ", in colors that match the outfit. Soft natural makeup with rosy lips. Keep her face, hairstyle, body, pose, the outfit (same color, same print, same shape, same length), the room and the lighting exactly the same. Photorealistic.";
+  const one = r => { const d = Array.isArray(r.data[0]) ? r.data[0][0] : r.data[0]; return toBlob((d && d.image) || d); };
+  const kontext = tok => async (img, p, k) => {
+    if (tok && !k.hf) throw new Error("chưa có HF token");
+    const c = await client("black-forest-labs/FLUX.1-Kontext-Dev", tok ? k.hf : null);
+    return one(await c.predict("/infer", { input_image: img, prompt: p, seed: 0, randomize_seed: true, guidance_scale: 2.5, steps: 20 }));
+  };
+  const accessories = [
+    ["FLUX Kontext (token)", kontext(true)],
+    ["Qwen Edit nhanh (token)", async (img, p, k) => { if (!k.hf) throw new Error("chưa có HF token"); const c = await client("linoyts/Qwen-Image-Edit-2511-Fast", k.hf);
+      return one(await c.predict("/infer", { images: [{ image: img, caption: null }], prompt: p, seed: 0, randomize_seed: true, true_guidance_scale: 1, num_inference_steps: 4, height: 1168, width: 832, rewrite_prompt: false })); }],
+    ["FLUX Kontext (không đăng nhập)", kontext(false)],
+  ];
+
   // ------------------------------------------------ video providers: (start, end|null, prompt, keys) -> Blob
   const wanR3 = tok => async (s, e, p, k) => {
     if (tok && !k.hf) throw new Error("chưa có HF token");
@@ -170,5 +194,5 @@ window.GEN = (() => {
     } finally { RENDER.drop(v); }
   }
 
-  return { STYLES, MOTIONS, KIND, tryon, videoAI, chain, videoPrompt, part2Prompt, writeText, lastFrame, isQuota };
+  return { STYLES, MOTIONS, KIND, tryon, accessories, accPrompt, videoAI, chain, videoPrompt, part2Prompt, writeText, lastFrame, isQuota };
 })();
