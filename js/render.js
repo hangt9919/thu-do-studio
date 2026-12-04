@@ -13,17 +13,78 @@ window.RENDER = (() => {
     return ["video/mp4;codecs=avc1.42E01F", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find(m => MediaRecorder.isTypeSupported(m)) || "";
   }
+  // iPhone Safari only decodes video frames reliably when the <video> is in the page, and may never fire
+  // "canplaythrough" for a blob: keep the elements in a hidden 1-px holder and wait for "loadeddata" (with timeout).
+  let holder = null;
   async function vid(blob) {
+    if (!holder) { holder = document.createElement("div"); holder.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1"; document.body.appendChild(holder); }
     const v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(blob);
-    await new Promise((res, rej) => { v.oncanplaythrough = res; v.onerror = () => rej(new Error("không đọc được video")); v.load(); });
+    v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("muted", "");
+    v.preload = "auto"; v.src = URL.createObjectURL(blob); holder.appendChild(v);
+    await new Promise((res, rej) => {
+      const ok = () => { if (v.readyState >= 2 && v.duration > 0) res(); };
+      v.onloadeddata = ok; v.oncanplay = ok; v.onerror = () => rej(new Error("không đọc được video"));
+      setTimeout(() => v.readyState >= 1 ? res() : rej(new Error("điện thoại không mở được video này")), 15000);
+      v.load();
+    });
     return v;
   }
+  function drop(v) { try { v.pause(); URL.revokeObjectURL(v.src); v.remove(); } catch (e) {} }
+
+  // WebGL pass for AI clips (they come out ~592×832 and soft): light unsharp mask + the colour polish, done on the
+  // GPU so it also works on iPhone (Safari has no canvas ctx.filter). Falls back to a plain draw if WebGL is missing.
+  const GLS = new Map();
+  function glFor(w, h) {
+    const k = w + "x" + h; if (GLS.has(k)) return GLS.get(k);
+    let r = null;
+    try {
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const gl = c.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
+      if (gl) {
+        const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+        const pr = gl.createProgram();
+        gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}"));
+        gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `precision mediump float;uniform sampler2D t;uniform vec2 px;uniform float amt;varying vec2 uv;
+          vec3 S(vec2 o){return texture2D(t,uv+o).rgb;}
+          void main(){vec3 c=S(vec2(0.));
+            vec3 b1=(S(vec2(px.x,0.))+S(vec2(-px.x,0.))+S(vec2(0.,px.y))+S(vec2(0.,-px.y)))*.25;
+            vec3 b2=(S(vec2(px.x,px.y)*1.6)+S(vec2(-px.x,px.y)*1.6)+S(vec2(px.x,-px.y)*1.6)+S(vec2(-px.x,-px.y)*1.6))*.25;
+            vec3 s=c+(c-b1)*amt+(c-b2)*amt*.35;
+            s=(s-.5)*1.04+.5; float l=dot(s,vec3(.2126,.7152,.0722)); s=mix(vec3(l),s,1.06);
+            gl_FragColor=vec4(clamp(s,0.,1.),1.);}`));
+        gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error("link");
+        gl.useProgram(pr);
+        const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, v]) => gl.texParameteri(gl.TEXTURE_2D, a, v));
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.viewport(0, 0, w, h);
+        r = { c, gl, px: gl.getUniformLocation(pr, "px"), amt: gl.getUniformLocation(pr, "amt") };
+      }
+    } catch (e) { console.warn("webgl sharpen off", e); r = null; }
+    GLS.set(k, r); return r;
+  }
+  function sharpened(v, dw, dh) {   // returns a canvas with the video frame scaled to dw×dh and sharpened, or null
+    if (!v.videoWidth) return null;
+    const s = glFor(Math.round(dw), Math.round(dh)); if (!s) return null;
+    const { gl } = s;
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); } catch (e) { return null; }
+    gl.uniform2f(s.px, 1 / v.videoWidth, 1 / v.videoHeight);
+    gl.uniform1f(s.amt, Math.min(1.1, 0.55 + 0.35 * (dw / v.videoWidth)));   // a bit more when upscaling more
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return s.c;
+  }
   const img = blob => createImageBitmap(blob);
+  const canFilter = (() => { try { const g = document.createElement("canvas").getContext("2d"); g.filter = "contrast(2)"; return g.filter === "contrast(2)"; } catch (e) { return false; } })();
   function cover(g, src, sw, sh, x, y, w, h, zoom = 1) {
     const s = Math.max(w / sw, h / sh) * zoom, dw = sw * s, dh = sh * s;
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-    g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore();
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    const sharp = src instanceof HTMLVideoElement ? sharpened(src, dw, dh) : null;
+    if (sharp) g.drawImage(sharp, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    else { if (canFilter && src instanceof HTMLVideoElement) g.filter = POLISH; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
+    g.restore();
   }
   function fit(g, text, font, maxW, start, min) {
     let s = start;
@@ -47,7 +108,7 @@ window.RENDER = (() => {
       let i = 0, acc = 0; while (i < parts.length - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; }
       const v = parts[i];
       if (i !== cur) { parts.forEach(p => p.pause()); v.currentTime = i > 0 ? 0.04 : 0; v.play().catch(() => {}); cur = i; }
-      g.filter = POLISH; cover(g, v, v.videoWidth, v.videoHeight, 0, 0, W, H); g.filter = "none";
+      cover(g, v, v.videoWidth, v.videoHeight, 0, 0, W, H);
     }, stop() { parts.forEach(p => p.pause()); } };
   };
   const sceneStill = (bm, dur) => ({ dur, start() {}, frame(g, t) { cover(g, bm, bm.width, bm.height, 0, 0, W, H, 1 + 0.06 * t / dur); }, stop() {} });
@@ -58,9 +119,7 @@ window.RENDER = (() => {
     return { dur, start() { [left, right].forEach(s => { if (s.isVideo) { s.el.currentTime = 0; s.el.play().catch(() => {}); } }); },
       frame(g) {
         g.fillStyle = BLUSH; g.fillRect(0, 0, W, H);
-        g.filter = POLISH;
         cover(g, left.el, left.w(), left.h(), 12, y, pw, ph); cover(g, right.el, right.w(), right.h(), W - pw - 12, y, pw, ph);
-        g.filter = "none";
         g.save(); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = WINE;
         fit(g, title, "700 {s}px 'Playfair Display', Georgia, serif", W - 70, 62, 30); g.fillText(title, W / 2, 160);
         g.font = "700 40px Montserrat, sans-serif";
@@ -78,7 +137,7 @@ window.RENDER = (() => {
     if (mime === null || !c.captureStream) throw new Error("Trình duyệt này không xuất được video (dùng Chrome hoặc Safari bản mới).");
     const g = c.getContext("2d");
     const stream = c.captureStream(FPS);
-    const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 8e6 }, mime ? { mimeType: mime } : {}));
+    const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 12e6 }, mime ? { mimeType: mime } : {}));
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const done = new Promise(r => { rec.onstop = r; });
     const total = scenes.reduce((a, s) => a + s.dur, 0);
@@ -147,12 +206,12 @@ window.RENDER = (() => {
         out.push({ name: `truoc-sau-${i + 1}.${ext(b)}`, blob: b });
       }
     }
-    clipEls.flat().forEach(v => URL.revokeObjectURL(v.src));
+    clipEls.flat().forEach(drop);
     return out;
   }
 
   // zoom-in video from a still (always-free fallback when every AI video source is out of quota)
   async function stillVideo(blob, dur = 5) { return record([sceneStill(await img(blob), dur)], "", false); }
 
-  return { FORMATS, build, stillVideo, pickMime };
+  return { FORMATS, build, stillVideo, pickMime, vid, drop };
 })();

@@ -127,6 +127,9 @@
     const outs = outfits.filter(o => o.main); if (!outs.length) return toast("Thêm ít nhất 1 ảnh bộ đồ");
     const fmt = document.querySelector("input[name=fmt]:checked").value;
     if (fmt === "chon_bo" && outs.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
+    if (!KEYS.hf && !confirm("Máy này CHƯA có Hugging Face token (token lưu riêng từng máy, điện thoại phải dán lại).\nKhông có token thì video gần như chắc chắn hết lượt.\n\nBấm OK để vẫn chạy, Hủy để dán token trước.")) {
+      $("#cfg").hidden = false; $("#cfg").scrollIntoView({ behavior: "smooth" }); return;
+    }
     const job = { id: Date.now(), created: new Date().toLocaleString("vi-VN"), name: $("#name").value.trim() || "Bộ sưu tập mới",
       style: $("#style").value, motion: $("#motion").value, length: $("#length").value, format: fmt,
       text: $("#text").value.trim(), caption: "", approved: false, log: [], model,
@@ -138,10 +141,17 @@
   };
 
   // ---------------------------------------------------------------- pipeline
+  // Keep the phone screen on while working; the lock is dropped whenever the page is hidden, so take it again.
+  let lock = null;
+  async function wake() { if (!RUN.size || document.hidden || lock) return; try { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); } catch (e) { lock = null; } }
+  function busy() { $("#busy").hidden = !RUN.size; if (RUN.size) wake(); else if (lock) { lock.release().catch(() => {}); lock = null; } }
+  const PAUSED = new Set();   // jobs paused because the phone went to background / offline → resume by themselves
+  async function resume() { if (document.hidden || !navigator.onLine) return; wake(); for (const id of [...PAUSED]) { PAUSED.delete(id); toast("Chạy tiếp…"); run(id); } }
+  document.addEventListener("visibilitychange", resume); window.addEventListener("online", resume);
+
   async function run(id) {
     if (RUN.has(id)) return;
-    RUN.add(id); let lock = null;
-    try { lock = navigator.wakeLock && await navigator.wakeLock.request("screen"); } catch (e) {}
+    RUN.add(id); PAUSED.delete(id); busy();
     const job = await DB.job(id); job.error = ""; job.log = job.log || [];
     const save = async () => { await DB.putJob(job); if (SEL === id) renderDetail(job); renderList(); };
     const log = async m => { job.log.push(new Date().toLocaleTimeString("vi-VN").slice(0, 5) + " " + m); job.log = job.log.slice(-60); await save(); };
@@ -172,8 +182,11 @@
         if (!job.text) job.text = t.line; if (!job.caption) job.caption = t.caption; await save();
       }
       await render(job, log);
-    } catch (e) { console.error(e); job.error = e.message || String(e); await log("Dừng: " + job.error); }
-    finally { RUN.delete(id); lock && lock.release && lock.release().catch(() => {}); await save(); }
+    } catch (e) {
+      console.error(e); job.error = e.message || String(e); await log("Dừng: " + job.error);
+      if (e.pause) { PAUSED.add(id); setTimeout(resume, 1500); }
+    }
+    finally { RUN.delete(id); busy(); await save(); }
   }
   async function render(job, log) {
     await log("Ghép video… (giữ trang này mở)");
@@ -194,7 +207,7 @@
     el.querySelectorAll(".job").forEach(x => x.onclick = async () => { SEL = +x.dataset.id; await loadJobs(); $("#detail").scrollIntoView({ behavior: "smooth" }); });
   }
   function hint(j) {
-    return { cho_tao: "Bấm <b>Tạo tự động</b> để app làm ảnh + video.", dang_tao: "App đang tự làm (ảnh → video → chữ → ghép). Mỗi bộ khoảng 2–4 phút, giữ trang mở.",
+    return { cho_tao: "Bấm <b>Tạo tự động</b> để app làm ảnh + video.", dang_tao: "App đang tự làm (ảnh → video → chữ → ghép). Mỗi bộ khoảng 2–4 phút. <b>Điện thoại: để yên trên trang này, đừng khóa màn hình hay chuyển app</b> (bị ngắt thì app tự dừng chờ, mở lại là chạy tiếp).",
       loi: "Tạm dừng vì các nguồn free hết lượt hoặc lỗi. Bấm <b>Chạy tiếp</b> sau ít giờ, phần đã xong được giữ lại.",
       cho_duyet: "Xem video. Ưng thì bấm <b>Duyệt video</b> để lấy caption; chưa ưng thì đổi chữ/kiểu rồi Ghép lại, hoặc Làm lại ảnh/video.",
       xong: "Đã duyệt. Tải video và copy caption để đăng (chọn nhạc thư viện Facebook lúc đăng)." }[status(j)];
@@ -234,10 +247,10 @@
     $("#reRender").onclick = async () => {
       j.format = document.querySelector("input[name=dfmt]:checked").value; j.text = $("#dText").value.trim();
       if (j.format === "chon_bo" && j.outfits.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
-      RUN.add(j.id); renderDetail(j);
+      RUN.add(j.id); busy(); renderDetail(j);
       const log = async m => { j.log.push(new Date().toLocaleTimeString("vi-VN").slice(0, 5) + " " + m); await DB.putJob(j); };
       try { await render(j, log); } catch (e) { toast("Ghép lỗi: " + e.message, 4000); }
-      RUN.delete(j.id); await DB.putJob(j); loadJobs();
+      RUN.delete(j.id); busy(); await DB.putJob(j); loadJobs();
     };
     const ap = $("#approve"); if (ap) ap.onclick = async () => { j.approved = true; await DB.putJob(j); loadJobs(); };
     const cc = $("#copyCap"); if (cc) cc.onclick = async () => { j.caption = $("#capBox").value; await DB.putJob(j); try { await navigator.clipboard.writeText(j.caption); toast("Đã copy caption"); } catch (e) { $("#capBox").select(); toast("Bấm giữ để copy"); } };
@@ -252,7 +265,7 @@
     outfits = [{ main: null, note: "", kind: "dam" }]; renderOutfits();
     await loadKeys(); await seedLibrary(); await loadLib(); await loadJobs();
     // jobs that were running when the page closed → mark paused
-    for (const j of JOBS) if (!j.finals?.length && (j.log || []).length && !j.error && !RUN.has(j.id)) { j.error = "Trang bị đóng giữa chừng"; await DB.putJob(j); }
+    for (const j of JOBS) if (!j.finals?.length && (j.log || []).length && !j.error && !RUN.has(j.id)) { j.error = "Trang bị đóng giữa chừng (điện thoại khóa màn hình hoặc tải lại trang). Bấm Chạy tiếp, phần đã xong vẫn giữ."; await DB.putJob(j); }
     renderList();
   })();
 })();

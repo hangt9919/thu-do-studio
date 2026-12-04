@@ -80,7 +80,7 @@ window.GEN = (() => {
     if (tok && !k.hf) throw new Error("chưa có HF token");
     const c = await client("r3gm/wan2-2-fp8da-aoti-preview", tok ? k.hf : null);
     const r = await c.predict("/generate_video", { input_image: s, last_image: e || null, prompt: p, steps: 6, negative_prompt: NEG,
-      duration_seconds: 4, guidance_scale: 1, guidance_scale_2: 1, seed: Math.floor(Math.random() * 1e5), randomize_seed: false, quality: 6,
+      duration_seconds: 4, guidance_scale: 1, guidance_scale_2: 1, seed: Math.floor(Math.random() * 1e5), randomize_seed: false, quality: 10,
       scheduler: "UniPCMultistep", flow_shift: 3, frame_multiplier: 32, video_component: true, safe_mode: true, enable_safety_checker: true });
     return toBlob(r.data[0]);
   };
@@ -100,9 +100,19 @@ window.GEN = (() => {
     ["LTX-Video", async (s, e, p, k) => { const c = await client("Lightricks/ltx-video-distilled", k.hf); const r = await c.predict("/image_to_video", { prompt: p, negative_prompt: "worst quality, inconsistent motion, blurry, jittery, distorted, changing clothes", input_image_filepath: s, input_video_filepath: null, height_ui: 768, width_ui: 448, mode: "image-to-video", duration_ui: 3, ui_frames_to_use: 9, seed_ui: 42, randomize_seed: true, ui_guidance_scale: 1, improve_texture_flag: true }); return toBlob(r.data[0]); }],
   ];
 
+  // Phones: locking the screen or switching apps cuts the connection while the GPU job keeps running (and keeps
+  // using quota). Then we must NOT jump to the next source (that burns more quota): pause and wait for the page.
+  let hides = 0, tokenOutUntil = 0;
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hides++; });
+  class Pause extends Error { constructor(m) { super(m); this.pause = true; } }
+
   async function chain(list, label, args, log) {
     const errs = [];
     for (const [name, fn] of list) {
+      const tok = name.includes("(token)");
+      if (tok && Date.now() < tokenOutUntil) { errs.push(name + ": token hết lượt hôm nay"); continue; }
+      if (!navigator.onLine) throw new Pause("Mất mạng. Có mạng lại thì app tự chạy tiếp.");
+      const h0 = hides;
       try {
         log(`${label}: thử ${name}…`);
         const out = await fn(...args);
@@ -110,6 +120,11 @@ window.GEN = (() => {
         errs.push(name + ": không có kết quả");
       } catch (e) {
         const q = isQuota(e);
+        if (!q && (hides !== h0 || document.hidden || !navigator.onLine)) {   // only when the page really went away
+          log(`${label}: ${name} bị ngắt (${errText(e).slice(0, 80)})`);
+          throw new Pause("Điện thoại tắt màn hình / chuyển app nên bị ngắt kết nối. Mở lại trang này, app tự chạy tiếp (không đổi nguồn để khỏi mất lượt).");
+        }
+        if (q && tok) tokenOutUntil = Date.now() + 3 * 3600e3;   // all "(token)" sources share the same 5-min/day GPU pool
         errs.push(`${name}: ${q ? "hết lượt" : errText(e).slice(0, 120)}`);
         log(`${label}: ${name} ${q ? "hết lượt" : "lỗi (" + errText(e).slice(0, 120) + ")"} → nguồn khác`);
       }
@@ -145,15 +160,14 @@ window.GEN = (() => {
 
   // last frame of a video blob, as PNG blob
   async function lastFrame(blob) {
-    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto";
-    v.src = URL.createObjectURL(blob);
-    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error("đọc video lỗi")); });
-    v.currentTime = Math.max(0, v.duration - 0.06);
-    await new Promise(res => { v.onseeked = res; });
-    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext("2d").drawImage(v, 0, 0);
-    URL.revokeObjectURL(v.src);
-    return new Promise(r => c.toBlob(r, "image/png"));
+    const v = await RENDER.vid(blob);
+    try {
+      v.currentTime = Math.max(0, v.duration - 0.06);
+      await new Promise(res => { v.onseeked = res; setTimeout(res, 4000); });
+      const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext("2d").drawImage(v, 0, 0);
+      return await new Promise(r => c.toBlob(r, "image/png"));
+    } finally { RENDER.drop(v); }
   }
 
   return { STYLES, MOTIONS, KIND, tryon, videoAI, chain, videoPrompt, part2Prompt, writeText, lastFrame, isQuota };
