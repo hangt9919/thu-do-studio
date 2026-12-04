@@ -65,11 +65,31 @@ window.RENDER = (() => {
     } catch (e) { console.warn("webgl sharpen off", e); r = null; }
     GLS.set(k, r); return r;
   }
+  // Clips made in Google Flow / Gemini carry a small ✦ mark near the bottom-right corner (~x 79–88 %, y 88–93 %).
+  // Fill that box from its own border pixels (inverse-distance blend, like ffmpeg "delogo"), so the light and colour
+  // match the surroundings, then add a touch of noise so it doesn't look flat.
+  let dlc = null;
+  function delogo(v) {
+    const w = v.videoWidth, h = v.videoHeight;
+    dlc = dlc || document.createElement("canvas");
+    if (dlc.width !== w || dlc.height !== h) { dlc.width = w; dlc.height = h; }
+    const g = dlc.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, w, h);
+    const rx = Math.round(w * 0.775), ry = Math.round(h * 0.872), rw = Math.round(w * 0.118), rh = Math.round(h * 0.069);
+    const im = g.getImageData(rx, ry, rw, rh), d = im.data, at = (x, y) => (y * rw + x) * 4;
+    for (let y = 1; y < rh - 1; y++) for (let x = 1; x < rw - 1; x++) {
+      const L = at(0, y), R = at(rw - 1, y), T = at(x, 0), B = at(x, rh - 1);
+      const wl = 1 / x, wr = 1 / (rw - 1 - x), wt = 1 / y, wb = 1 / (rh - 1 - y), sw = wl + wr + wt + wb, n = (Math.random() - 0.5) * 5, i = at(x, y);
+      for (let c = 0; c < 3; c++) d[i + c] = (d[L + c] * wl + d[R + c] * wr + d[T + c] * wt + d[B + c] * wb) / sw + n;
+    }
+    g.putImageData(im, rx, ry);
+    return dlc;
+  }
+
   function sharpened(v, dw, dh) {   // returns a canvas with the video frame scaled to dw×dh and sharpened, or null
     if (!v.videoWidth) return null;
     const s = glFor(Math.round(dw), Math.round(dh)); if (!s) return null;
     const { gl } = s;
-    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); } catch (e) { return null; }
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v._delogo ? delogo(v) : v); } catch (e) { return null; }
     gl.uniform2f(s.px, 1 / v.videoWidth, 1 / v.videoHeight);
     gl.uniform1f(s.amt, Math.min(1.1, 0.55 + 0.35 * (dw / v.videoWidth)));   // a bit more when upscaling more
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -83,7 +103,7 @@ window.RENDER = (() => {
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     const sharp = src instanceof HTMLVideoElement ? sharpened(src, dw, dh) : null;
     if (sharp) g.drawImage(sharp, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-    else { if (canFilter && src instanceof HTMLVideoElement) g.filter = POLISH; g.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
+    else { if (canFilter && src instanceof HTMLVideoElement) g.filter = POLISH; g.drawImage(src._delogo ? delogo(src) : src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
     g.restore();
   }
   function fit(g, text, font, maxW, start, min) {
@@ -178,7 +198,11 @@ window.RENDER = (() => {
   async function build(job, onProgress) {
     if (document.fonts) { try { await document.fonts.load("700 46px Montserrat"); await document.fonts.load("700 40px 'Playfair Display'"); } catch (e) {} }
     const clipEls = [];
-    for (const o of job.outfits) clipEls.push(await Promise.all(o.clips.map(vid)));
+    for (const o of job.outfits) {
+      const els = await Promise.all(o.clips.map(vid));
+      els.forEach(v => { v._delogo = !!(o.own && job.delogo !== false); });
+      clipEls.push(els);
+    }
     const text = (job.text || "").trim();
     const ext = b => b.type.includes("mp4") ? "mp4" : "webm";
     const out = [];

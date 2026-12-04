@@ -2,7 +2,7 @@
 (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const ST = { cho_tao: "Chưa tạo", dang_tao: "Đang tự tạo…", cho_duyet: "Chờ duyệt", xong: "Đã duyệt", loi: "Tạm dừng" };
+  const ST = { cho_tao: "Chưa tạo", dang_tao: "Đang tự tạo…", cho_clip: "Chờ bạn tải clip", cho_duyet: "Chờ duyệt", xong: "Đã duyệt", loi: "Tạm dừng" };
   const RUN = new Set();
   let KEYS = {}, LIB = [], DEF = null, SELM = null, model = null, outfits = [], JOBS = [], SEL = null, BGP = null, BGB = null;
   const urls = new Map();
@@ -121,17 +121,19 @@
       $("#outfits").appendChild(d);
     });
   }
+  $("#vsrc").onchange = e => { $("#vsrcHint").hidden = e.target.value !== "tay"; $("#length").disabled = e.target.value === "tay"; };
   $("#addOutfit").onclick = () => { outfits.push({ main: null, note: "", kind: "dam" }); renderOutfits(); };
   $("#create").onclick = async () => {
     if (!model) return toast("Chọn người mẫu");
     const outs = outfits.filter(o => o.main); if (!outs.length) return toast("Thêm ít nhất 1 ảnh bộ đồ");
     const fmt = document.querySelector("input[name=fmt]:checked").value;
     if (fmt === "chon_bo" && outs.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
-    if (!KEYS.hf && !confirm("Máy này CHƯA có Hugging Face token (token lưu riêng từng máy, điện thoại phải dán lại).\nKhông có token thì video gần như chắc chắn hết lượt.\n\nBấm OK để vẫn chạy, Hủy để dán token trước.")) {
+    const vsrc = $("#vsrc").value;
+    if (vsrc === "auto" && !KEYS.hf && !confirm("Máy này CHƯA có Hugging Face token (token lưu riêng từng máy, điện thoại phải dán lại).\nKhông có token thì video gần như chắc chắn hết lượt.\n\nBấm OK để vẫn chạy, Hủy để dán token trước.")) {
       $("#cfg").hidden = false; $("#cfg").scrollIntoView({ behavior: "smooth" }); return;
     }
     const job = { id: Date.now(), created: new Date().toLocaleString("vi-VN"), name: $("#name").value.trim() || "Bộ sưu tập mới",
-      style: $("#style").value, motion: $("#motion").value, length: $("#length").value, format: fmt,
+      style: $("#style").value, motion: $("#motion").value, length: $("#length").value, format: fmt, vsrc,
       text: $("#text").value.trim(), caption: "", approved: false, log: [], model,
       outfits: outs.map(o => ({ main: o.main, kind: o.kind, note: o.note, look: null, clips: [] })), finals: [] };
     await DB.putJob(job);
@@ -163,10 +165,11 @@
           if (!r.blob) throw new Error(`Bộ ${i + 1}: mọi nguồn ảnh đều hết lượt/lỗi. Thử lại sau vài giờ.`);
           o.look = r.blob; await save();
         }
+        if (!o.clips.length && job.vsrc === "tay") continue;   // the user brings the clip (Flow, Kling…)
         if (!o.clips.length) {
           const p1 = GEN.videoPrompt(job.motion);
           let r = await GEN.chain(GEN.videoAI, `Bộ ${i + 1} video`, [o.look, null, p1, KEYS], log);
-          if (!r.blob) { await log(`Bộ ${i + 1}: hết lượt video AI → làm chuyển động ảnh (không AI)`); o.clips = [await RENDER.stillVideo(o.look)]; await save(); continue; }
+          if (!r.blob) { await log(`Bộ ${i + 1}: hết lượt video AI → tạm làm chuyển động ảnh (không AI). Muốn người mẫu cử động: làm clip ở Flow rồi bấm "Thay bằng clip của tôi".`); o.clips = [await RENDER.stillVideo(o.look)]; o.still = true; await save(); continue; }
           o.clips = [r.blob]; await save();
           if (job.length === "dai") {
             const last = await GEN.lastFrame(r.blob);
@@ -177,6 +180,9 @@
           }
         }
       }
+      const need = job.outfits.map((o, i) => o.clips.length ? 0 : i + 1).filter(Boolean);
+      job.waitClips = need.length > 0;
+      if (job.waitClips) { await log(`Ảnh mặc đồ xong. Chờ bạn tải clip cho bộ ${need.join(", ")} (làm ở Google Flow theo các bước bên dưới).`); return; }
       if (!job.text || !job.caption) {
         const t = await GEN.writeText(job, KEYS, log);
         if (!job.text) job.text = t.line; if (!job.caption) job.caption = t.caption; await save();
@@ -196,7 +202,7 @@
   }
 
   // ---------------------------------------------------------------- list + detail
-  const status = j => RUN.has(j.id) ? "dang_tao" : j.approved ? "xong" : (j.finals || []).length ? "cho_duyet" : j.error ? "loi" : "cho_tao";
+  const status = j => RUN.has(j.id) ? "dang_tao" : j.approved ? "xong" : (j.finals || []).length ? "cho_duyet" : j.error ? "loi" : j.waitClips ? "cho_clip" : "cho_tao";
   async function loadJobs() { JOBS = await DB.jobs(); renderList(); const j = JOBS.find(x => x.id === SEL); if (j) renderDetail(j); else $("#detail").hidden = true; }
   function renderList() {
     const el = $("#jobs");
@@ -208,6 +214,7 @@
   }
   function hint(j) {
     return { cho_tao: "Bấm <b>Tạo tự động</b> để app làm ảnh + video.", dang_tao: "App đang tự làm (ảnh → video → chữ → ghép). Mỗi bộ khoảng 2–4 phút. <b>Điện thoại: để yên trên trang này, đừng khóa màn hình hay chuyển app</b> (bị ngắt thì app tự dừng chờ, mở lại là chạy tiếp).",
+      cho_clip: "Ảnh mặc đồ đã xong. Làm clip ở <b>Google Flow</b> theo 4 bước bên dưới (hoặc Kling, Hailuo… đều được), tải clip lên là app tự ghép chữ + caption.",
       loi: "Tạm dừng vì các nguồn free hết lượt hoặc lỗi. Bấm <b>Chạy tiếp</b> sau ít giờ, phần đã xong được giữ lại.",
       cho_duyet: "Xem video. Ưng thì bấm <b>Duyệt video</b> để lấy caption; chưa ưng thì đổi chữ/kiểu rồi Ghép lại, hoặc Làm lại ảnh/video.",
       xong: "Đã duyệt. Tải video và copy caption để đăng (chọn nhạc thư viện Facebook lúc đăng)." }[status(j)];
@@ -222,11 +229,22 @@
       ${j.outfits.map((o, i) => `<h3>Bộ ${i + 1}</h3><div class="grid3">
         <div class="slot"><span class="ttl">Bộ đồ</span><img src="${url(o.main)}"></div>
         <div class="slot"><span class="ttl">Ảnh mặc đồ</span>${o.look ? `<img src="${url(o.look)}"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
-        <div class="slot"><span class="ttl">Video</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") + `<button class="small" data-redo="clips" data-i="${i}">Làm lại</button>` : `<div class="empty" data-up="clips" data-i="${i}">Chưa có · bấm để tự tải clip lên</div>`}</div>
-      </div>`).join("")}
+        <div class="slot"><span class="ttl">Video${o.own ? " (clip của bạn)" : o.still ? " (ảnh chuyển động)" : ""}</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") +
+          `<div class="btns">${j.vsrc === "tay" || o.own ? "" : `<button class="small" data-redo="clips" data-i="${i}">Làm lại bằng AI</button>`}<button class="small" data-up="clips" data-i="${i}">Thay bằng clip của tôi</button></div>`
+          : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}</div>
+      </div>
+      ${o.look && (!o.clips.length || o.still) && st !== "dang_tao" ? `<div class="flow">
+        <b>Làm clip bằng Google Flow (free 50 credit/ngày, tài khoản cá nhân)</b>
+        <ol>
+          <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
+          <li><button class="small" data-prompt="${i}">Copy câu lệnh</button> <span class="muted">(chuyển động: ${esc((GEN.MOTIONS[j.motion] || GEN.MOTIONS.xoay)[0])})</span></li>
+          <li><a href="https://flow.google.com" target="_blank" rel="noopener">Mở Google Flow</a> → dự án mới → khung dọc 9:16 → chọn ảnh làm khung <b>Bắt đầu</b> → dán câu lệnh → tạo → tải video 720p về máy.</li>
+          <li><button class="small main" data-up="clips" data-i="${i}">Tải clip lên</button> <span class="muted">app tự xóa logo ✦ góc dưới và ghép chữ</span></li>
+        </ol></div>` : ""}`).join("")}
       <h3>Ghép video</h3>
       <div class="formats">${Object.entries(RENDER.FORMATS).map(([k, v]) => `<label><input type="radio" name="dfmt" value="${k}" ${k === j.format ? "checked" : ""}>${v}</label>`).join("")}</div>
       <label>Chữ trên video (1 dòng ngắn)</label><input type="text" id="dText" maxlength="40" value="${esc(j.text)}">
+      ${j.outfits.some(o => o.own) ? `<label class="check"><input type="checkbox" id="dLogo" ${j.delogo !== false ? "checked" : ""}> Xóa logo ✦ góc phải dưới của clip tải lên (Flow / Gemini)</label>` : ""}
       <p class="btns"><button id="reRender" ${st === "dang_tao" || !j.outfits.every(o => o.clips.length) ? "disabled" : ""}>Ghép lại</button></p>
       ${(j.finals || []).length ? `<h3>Video thành phẩm</h3><div class="btns">${j.finals.map(f => `<div class="final"><video src="${url(f.blob)}" controls playsinline></video>
         <a href="${url(f.blob)}" download="${esc(f.name)}">Tải ${esc(f.name)}</a></div>`).join("")}</div>
@@ -237,15 +255,33 @@
     box.querySelectorAll("[data-redo]").forEach(b => b.onclick = async () => {
       if (!confirm("Bỏ kết quả này để làm lại?")) return;
       const o = j.outfits[+b.dataset.i]; if (b.dataset.redo === "look") { o.look = null; o.clips = []; } else o.clips = [];
+      o.own = o.still = false;
       j.finals = []; j.approved = false; await DB.putJob(j); run(j.id);
     });
     box.querySelectorAll("[data-up]").forEach(b => b.onclick = async () => {
       const kind = b.dataset.up, f = (await pick(kind === "look" ? "image/*" : "video/*"))[0]; if (!f) return;
-      const o = j.outfits[+b.dataset.i]; if (kind === "look") o.look = await shrink(f, 2400); else o.clips = [f];
-      await DB.putJob(j); loadJobs();
+      const o = j.outfits[+b.dataset.i];
+      if (kind === "look") { o.look = await shrink(f, 2400); if (!o.own) o.clips = []; }
+      else {
+        try { const v = await RENDER.vid(f); RENDER.drop(v); } catch (e) { return toast("Máy này không mở được clip đó. Tải bản .mp4 từ Flow nhé.", 4000); }
+        o.clips = [f]; o.own = true; o.still = false;
+      }
+      j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j);
+      if (j.outfits.every(x => x.look && x.clips.length)) { toast("Đã nhận clip, đang ghép…"); run(j.id); } else loadJobs();
+    });
+    box.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
+      const i = +b.dataset.save, blob = j.outfits[i].look, name = `anh-mac-do-${i + 1}.${blob.type.includes("png") ? "png" : "jpg"}`;
+      const file = new File([blob], name, { type: blob.type || "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
+      const a = document.createElement("a"); a.href = url(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    });
+    box.querySelectorAll("[data-prompt]").forEach(b => b.onclick = async () => {
+      const p = GEN.videoPrompt(j.motion) + " Vertical 9:16.";
+      try { await navigator.clipboard.writeText(p); toast("Đã copy câu lệnh, dán vào Flow"); } catch (e) { window.prompt("Copy câu lệnh này:", p); }
     });
     $("#reRender").onclick = async () => {
       j.format = document.querySelector("input[name=dfmt]:checked").value; j.text = $("#dText").value.trim();
+      if ($("#dLogo")) j.delogo = $("#dLogo").checked;
       if (j.format === "chon_bo" && j.outfits.length < 2) return toast("Kiểu '1 hay 2?' cần 2 bộ đồ");
       RUN.add(j.id); busy(); renderDetail(j);
       const log = async m => { j.log.push(new Date().toLocaleTimeString("vi-VN").slice(0, 5) + " " + m); await DB.putJob(j); };
@@ -265,7 +301,7 @@
     outfits = [{ main: null, note: "", kind: "dam" }]; renderOutfits();
     await loadKeys(); await seedLibrary(); await loadLib(); await loadJobs();
     // jobs that were running when the page closed → mark paused
-    for (const j of JOBS) if (!j.finals?.length && (j.log || []).length && !j.error && !RUN.has(j.id)) { j.error = "Trang bị đóng giữa chừng (điện thoại khóa màn hình hoặc tải lại trang). Bấm Chạy tiếp, phần đã xong vẫn giữ."; await DB.putJob(j); }
+    for (const j of JOBS) if (!j.finals?.length && (j.log || []).length && !j.error && !j.waitClips && !RUN.has(j.id)) { j.error = "Trang bị đóng giữa chừng (điện thoại khóa màn hình hoặc tải lại trang). Bấm Chạy tiếp, phần đã xong vẫn giữ."; await DB.putJob(j); }
     renderList();
   })();
 })();
