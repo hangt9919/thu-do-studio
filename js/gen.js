@@ -107,7 +107,7 @@ window.GEN = (() => {
     di_bien: "flat sandals, small shell earrings and a woven straw bag",
   };
   const accPrompt = style => "Add matching accessories to this exact photo: " + (ACC[style] || ACC.dao_pho) +
-    ", in colors that match the outfit. Soft natural makeup with rosy lips. Keep her face, hairstyle, body, pose, the outfit (same color, same print, same shape, same length), the room and the lighting exactly the same. Photorealistic.";
+    ", in colors that match the outfit. Do not change her makeup, eyes or eyebrows. Keep her face, hairstyle, body, pose, the outfit (same color, same print, same shape, same length), the room and the lighting exactly the same. Photorealistic.";
   const one = r => { const d = Array.isArray(r.data[0]) ? r.data[0][0] : r.data[0]; return toBlob((d && d.image) || d); };
   const kontext = tok => async (img, p, k) => {
     if (tok && !k.hf) throw new Error("chưa có HF token");

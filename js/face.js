@@ -1,11 +1,12 @@
 "use strict";
-// Keeps the model's own face after the AI adds accessories: finds the face in both images (MediaPipe, free, on this
-// device), aligns the original inner face (brows to chin) onto the edited photo and blends it in softly.
+// Keeps the model's own face: after the try-on and after the accessories step, the face from the user's model photo
+// is found in both images (MediaPipe, free, on this device), aligned onto the AI image and blended in softly.
 window.FACE = (() => {
   const VER = "0.10.14", BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@" + VER;
   const MODEL = [new URL("mp/face_landmarker.task", location.href).href, "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"];
   const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
   const KEY = [33,133,362,263,1,61,291,199,168,4];
+  const BROW = [70,63,105,66,107,336,296,334,293,300];
   let lm = null;
   async function det() {
     if (lm) return lm;
@@ -42,23 +43,24 @@ window.FACE = (() => {
     const W = B.width, H = B.height;
     const face = document.createElement("canvas"); face.width = W; face.height = H; const g = face.getContext("2d");
     g.setTransform(...T); g.drawImage(A, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
-    // inner face only: eyebrows down to the chin, cheeks narrowed (hair, ears, earrings and jaw outline stay from the edit)
-    const m = document.createElement("canvas"); m.width = W; m.height = H; const mg = m.getContext("2d");
+    // the whole face, brows included: eyes, eye corners and brows come from the model photo (the AI images darken the
+    // eye corners and redraw the brows). The mask is the face oval (a bit narrower, cut flat just above the brows),
+    // softened with a shadow blur (works in every browser, iPhone too); hairline, ears, earrings and jaw stay from the AI.
     const cx = OVAL.reduce((t, i) => t + fb[i][0], 0) / OVAL.length, cy = OVAL.reduce((t, i) => t + fb[i][1], 0) / OVAL.length;
-    const browY = (fb[105][1] + fb[334][1]) / 2, N = 16; mg.fillStyle = "rgba(255,255,255," + (1.7 / N) + ")";
-    for (let k = 0; k < N; k++) {
-      const r = .62 + .26 * (k / (N - 1)); mg.beginPath();
-      OVAL.forEach((i, j) => { const x = cx + (fb[i][0] - cx) * r * .92; let y = cy + (fb[i][1] - cy) * r; if (y < browY) y = browY - (browY - y) * .25; j ? mg.lineTo(x, y) : mg.moveTo(x, y); });
-      mg.closePath(); mg.fill();
-    }
+    const eyeD = Math.hypot(fb[263][0] - fb[33][0], fb[263][1] - fb[33][1]);
+    const top = Math.min(...BROW.map(i => fb[i][1])) - eyeD * 0.06;
+    const m = document.createElement("canvas"); m.width = W; m.height = H; const mg = m.getContext("2d"); const off = W + H + 100;
+    mg.shadowColor = "#fff"; mg.shadowBlur = eyeD * 0.28; mg.shadowOffsetX = off; mg.fillStyle = "#fff"; mg.beginPath();
+    OVAL.forEach((i, j) => { const x = cx + (fb[i][0] - cx) * .86 - off; let y = cy + (fb[i][1] - cy) * .93; if (y < top) y = top; j ? mg.lineTo(x, y) : mg.moveTo(x, y); });
+    mg.closePath(); mg.fill();
     const ed = document.createElement("canvas"); ed.width = W; ed.height = H; const eg = ed.getContext("2d"); eg.drawImage(B, 0, 0);
     // colour match: original face tone -> edited face tone (per-channel gain inside the solid part of the mask)
-    const bx = Math.max(0, Math.floor(cx - 60 * s)), by = Math.max(0, Math.floor(cy - 60 * s));
-    const bw = Math.min(W - bx, Math.ceil(120 * s)), bh = Math.min(H - by, Math.ceil(120 * s));
+    const bx = Math.max(0, Math.floor(cx - eyeD * .6)), by = Math.max(0, Math.floor(cy - eyeD * .5));
+    const bw = Math.min(W - bx, Math.ceil(eyeD * 1.2)), bh = Math.min(H - by, Math.ceil(eyeD * 1.1));
     if (bw > 4 && bh > 4) {
       const P = eg.getImageData(bx, by, bw, bh).data, Q = g.getImageData(bx, by, bw, bh).data, M = mg.getImageData(bx, by, bw, bh).data;
       const sp = [0, 0, 0], sq = [0, 0, 0]; let n = 0;
-      for (let i = 0; i < M.length; i += 4) if (M[i + 3] > 240 && Q[i + 3] > 250) { for (let c = 0; c < 3; c++) { sp[c] += P[i + c]; sq[c] += Q[i + c]; } n++; }
+      for (let i = 0; i < M.length; i += 4) if (M[i + 3] > 200 && Q[i + 3] > 250) { for (let c = 0; c < 3; c++) { sp[c] += P[i + c]; sq[c] += Q[i + c]; } n++; }
       if (n > 50) {
         const id = g.getImageData(0, 0, W, H), d = id.data, gain = sp.map((v, c) => Math.min(1.25, Math.max(.8, v / Math.max(1, sq[c]))));
         for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.min(255, d[i + c] * gain[c]);

@@ -163,13 +163,15 @@
         if (!o.look) {
           const r = await GEN.chain(GEN.tryon, `Bộ ${i + 1} ảnh`, [job.model, o, KEYS], log);
           if (!r.blob) throw new Error(`Bộ ${i + 1}: mọi nguồn ảnh đều hết lượt/lỗi. Thử lại sau vài giờ.`);
-          o.look = r.blob; await save();
+          o.look = r.blob;
+          try { const f = await FACE.keep(job.model, r.blob); if (f) { o.look = f; await log(`Bộ ${i + 1}: đã dán lại gương mặt từ ảnh mẫu`); } } catch (e) { console.warn(e); }
+          await save();
         }
         if ((job.acc || o.wantAcc) && !o.accDone) {   // shoes, jewellery, bag + makeup; the model's own face is put back
           const r = await GEN.chain(GEN.accessories, `Bộ ${i + 1} phụ kiện`, [o.look, GEN.accPrompt(job.style), KEYS], log);
           if (r.blob) {
             let img = r.blob;
-            try { const f = await FACE.keep(o.look, r.blob); if (f) { img = f; await log(`Bộ ${i + 1}: đã giữ lại gương mặt gốc`); } } catch (e) { console.warn(e); }
+            try { const f = await FACE.keep(job.model, r.blob); if (f) { img = f; await log(`Bộ ${i + 1}: đã giữ lại gương mặt theo ảnh mẫu`); } } catch (e) { console.warn(e); }
             o.plain = o.look; o.look = img;
           } else await log(`Bộ ${i + 1}: hết lượt phụ kiện, dùng ảnh không phụ kiện`);
           o.accDone = true; await save();
