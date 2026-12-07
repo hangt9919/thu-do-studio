@@ -48,6 +48,13 @@ window.GEN = (() => {
 
   const videoPrompt = m => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
     (MOTIONS[m] || MOTIONS.xoay)[1] + " Her face stays toward the camera and clearly visible the whole time: she never turns around, never turns her back and never hides her face. Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people.";
+  // Meta AI (meta.ai) image-to-video prompt approved by the user on 2026-12-07: static full-body camera, real fabric, calm, silent.
+  const metaPrompt = () => "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
+    "The camera is completely static on a tripod: no zoom, no push-in, no camera movement at all. Keep the same full-body framing for the whole video, from head to feet, the whole outfit always visible. " +
+    "The woman stands in place and moves only a little, naturally: she shifts her weight from one foot to the other, lightly touches the side of her outfit with one hand so the fabric moves a bit, then rests her hands. " +
+    "No swaying, no dancing, no turning. Lips stay closed, she does not talk. " +
+    "Keep the outfit exactly as in the photo: same color, same fabric, same details, no added sparkle, glitter, glow or light effects. " +
+    "Same face, same hair, same room, natural daylight, realistic.";
   const part2Prompt = m => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
 
   const isQuota = e => /quota|zerogpu|exceeded|429|rate limit|too many|limit: 0|resource_exhausted|gpu task aborted/i.test(String(e && (e.message || e.title || e)) + JSON.stringify(e || {}));
@@ -216,5 +223,5 @@ window.GEN = (() => {
     } finally { RENDER.drop(v); }
   }
 
-  return { STYLES, MOTIONS, KIND, tryon, accessories, accPrompt, videoAI, chain, videoPrompt, part2Prompt, writeText, lastFrame, isQuota };
+  return { STYLES, MOTIONS, KIND, tryon, accessories, accPrompt, videoAI, chain, videoPrompt, metaPrompt, part2Prompt, writeText, lastFrame, isQuota };
 })();

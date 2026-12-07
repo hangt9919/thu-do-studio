@@ -225,7 +225,7 @@
   }
   function hint(j) {
     return { cho_tao: "Bấm <b>Tạo tự động</b> để app làm ảnh + video.", dang_tao: "App đang tự làm (ảnh → video → chữ → ghép). Mỗi bộ khoảng 2–4 phút. <b>Điện thoại: để yên trên trang này, đừng khóa màn hình hay chuyển app</b> (bị ngắt thì app tự dừng chờ, mở lại là chạy tiếp).",
-      cho_clip: "Ảnh mặc đồ đã xong. Làm clip ở <b>Google Flow</b> theo 4 bước bên dưới (hoặc Kling, Hailuo… đều được), tải clip lên là app tự ghép chữ + caption.",
+      cho_clip: "Ảnh mặc đồ đã xong. Làm clip ở <b>Meta AI</b> hoặc <b>Google Flow</b> theo các bước bên dưới (Kling, Hailuo… cũng được), tải clip lên là app tự ghép chữ + caption.",
       loi: "Tạm dừng vì các nguồn free hết lượt hoặc lỗi. Bấm <b>Chạy tiếp</b> sau ít giờ, phần đã xong được giữ lại.",
       cho_duyet: "Xem video. Ưng thì bấm <b>Duyệt video</b> để lấy caption; chưa ưng thì đổi chữ/kiểu rồi Ghép lại, hoặc Làm lại ảnh/video.",
       xong: "Đã duyệt. Tải video và copy caption để đăng (chọn nhạc thư viện Facebook lúc đăng)." }[status(j)];
@@ -244,8 +244,16 @@
           `<div class="btns">${j.vsrc === "tay" || o.own ? "" : `<button class="small" data-redo="clips" data-i="${i}">Làm lại bằng AI</button>`}<button class="small" data-up="clips" data-i="${i}">Thay bằng clip của tôi</button></div>`
           : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}</div>
       </div>
-      ${o.look && (!o.clips.length || o.still) && st !== "dang_tao" ? `<div class="flow">
-        <b>Làm clip bằng Google Flow (free 50 credit/ngày, tài khoản cá nhân)</b>
+      ${o.look && (!o.clips.length || o.still) && st !== "dang_tao" ? `<div class="flow meta">
+        <b>Làm clip bằng Meta AI (free, đăng nhập Facebook cá nhân, khoảng 3–4 lần/ngày)</b>
+        <ol>
+          <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
+          <li><button class="small" data-meta="${i}">Copy câu lệnh + mở Meta AI</button> <span class="muted">(câu lệnh đã duyệt: máy quay đứng yên, thấy cả người, không zoom, không lấp lánh, không lắc, không nói)</span></li>
+          <li>Trong Meta AI (web <a href="https://www.meta.ai/" target="_blank" rel="noopener">meta.ai</a> hoặc app Meta AI) → bấm <b>+</b> chọn ảnh mặc đồ → dán câu lệnh → gửi → chờ khoảng 40 giây → mở video → <b>Tải xuống</b>. Ra 2 bản thì chọn bản đẹp hơn.</li>
+          <li><button class="small main" data-up="clips" data-src="meta" data-i="${i}">Tải clip Meta lên</button> <span class="muted">app bỏ tiếng gốc và ghép chữ</span></li>
+        </ol></div>
+      <div class="flow">
+        <b>Hoặc làm clip bằng Google Flow (free 50 credit/ngày, tài khoản cá nhân)</b>
         <ol>
           <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
           <li><button class="small" data-prompt="${i}">Copy câu lệnh</button> <span class="muted">(chuyển động: ${esc((GEN.MOTIONS[j.motion] || GEN.MOTIONS.xoay)[0])})</span></li>
@@ -255,7 +263,7 @@
       <h3>Ghép video</h3>
       <div class="formats">${Object.entries(RENDER.FORMATS).map(([k, v]) => `<label><input type="radio" name="dfmt" value="${k}" ${k === j.format ? "checked" : ""}>${v}</label>`).join("")}</div>
       <label>Chữ trên video (1 dòng ngắn)</label><input type="text" id="dText" maxlength="40" value="${esc(j.text)}">
-      ${j.outfits.some(o => o.own) ? `<label class="check"><input type="checkbox" id="dLogo" ${j.delogo !== false ? "checked" : ""}> Xóa logo ✦ góc phải dưới của clip tải lên (Flow / Gemini)</label>` : ""}
+      ${j.outfits.some(o => o.own && o.ownSrc !== "meta") ? `<label class="check"><input type="checkbox" id="dLogo" ${j.delogo !== false ? "checked" : ""}> Xóa logo ✦ góc phải dưới của clip tải lên (Flow / Gemini)</label>` : ""}
       <p class="btns"><button id="reRender" ${st === "dang_tao" || !j.outfits.every(o => o.clips.length) ? "disabled" : ""}>Ghép lại</button></p>
       ${(j.finals || []).length ? `<h3>Video thành phẩm</h3><div class="btns">${j.finals.map(f => `<div class="final"><video src="${url(f.blob)}" controls playsinline></video>
         <a href="${url(f.blob)}" download="${esc(f.name)}">Tải ${esc(f.name)}</a></div>`).join("")}</div>
@@ -283,7 +291,7 @@
       if (kind === "look") { o.look = await shrink(f, 2400); o.plain = null; o.accDone = true; if (!o.own) o.clips = []; }
       else {
         try { const v = await RENDER.vid(f); RENDER.drop(v); } catch (e) { return toast("Máy này không mở được clip đó. Tải bản .mp4 từ Flow nhé.", 4000); }
-        o.clips = [f]; o.own = true; o.still = false;
+        o.clips = [f]; o.own = true; o.ownSrc = b.dataset.src || "khac"; o.still = false;
       }
       j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j);
       if (j.outfits.every(x => x.look && x.clips.length)) { toast("Đã nhận clip, đang ghép…"); run(j.id); } else loadJobs();
@@ -297,6 +305,13 @@
     box.querySelectorAll("[data-prompt]").forEach(b => b.onclick = async () => {
       const p = GEN.videoPrompt(j.motion) + " Vertical 9:16.";
       try { await navigator.clipboard.writeText(p); toast("Đã copy câu lệnh, dán vào Flow"); } catch (e) { window.prompt("Copy câu lệnh này:", p); }
+    });
+    box.querySelectorAll("[data-meta]").forEach(b => b.onclick = () => {
+      const p = GEN.metaPrompt();
+      let copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(p) : Promise.reject();
+      const w = window.open("https://www.meta.ai/", "_blank"); if (w) try { w.opener = null; } catch (e) {}
+      copied.then(() => toast("Đã copy câu lệnh, dán vào Meta AI", 3500)).catch(() => window.prompt("Copy câu lệnh này rồi dán vào Meta AI:", p));
+      if (!w) toast("Trình duyệt chặn mở tab: bấm link meta.ai ở bước 3", 4000);
     });
     $("#reRender").onclick = async () => {
       j.format = document.querySelector("input[name=dfmt]:checked").value; j.text = $("#dText").value.trim();

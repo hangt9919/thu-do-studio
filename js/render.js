@@ -200,7 +200,7 @@ window.RENDER = (() => {
     const clipEls = [];
     for (const o of job.outfits) {
       const els = await Promise.all(o.clips.map(vid));
-      els.forEach(v => { v._delogo = !!(o.own && job.delogo !== false); });
+      els.forEach(v => { v._delogo = !!(o.own && o.ownSrc !== "meta" && job.delogo !== false); });
       clipEls.push(els);
     }
     const text = (job.text || "").trim();
