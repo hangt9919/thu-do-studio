@@ -69,7 +69,7 @@ a{color:var(--wine)}
 .progress{height:6px;background:var(--blush);border-radius:4px;overflow:hidden;margin:6px 0}
 .progress i{display:block;height:100%;background:var(--wine);width:0;transition:width .3s}
 .flow{border:1px dashed var(--rose);border-radius:12px;padding:10px 12px;margin:8px 0;background:#fffafa;font-size:14px}
-.flow ol{margin:8px 0 0;padding-left:20px}.flow li{margin:6px 0}
+.flow.meta{border-color:#7b8cf0;background:#f7f8ff}.flow ol{margin:8px 0 0;padding-left:20px}.flow li{margin:6px 0}
 label.check{display:flex;gap:8px;align-items:center;color:var(--ink)}
 .busy{position:sticky;bottom:0;z-index:8;background:#2a4fa3;color:#fff;text-align:center;font-size:14px;font-weight:600;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 @media(max-width:600px){header h1{font-size:21px}header .sub{flex-basis:100%;order:3}.formats{grid-template-columns:1fr}.btns button.small{padding:8px 10px}}

@@ -1,5 +1,5 @@
 // Thử Đồ Studio — cache the app shell so it opens fast; generation always needs the network.
-const V = "tds-v6";
+const V = "tds-v7";
 const SHELL = ["./", "index.html", "style.css", "js/store.js", "js/gen.js", "js/render.js", "js/bg.js", "js/face.js", "js/app.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/apple-touch-icon.png", "models/models.json", "models/m1.jpg", "models/m2.jpg", "models/m3.jpg", "models/m4.jpg", "mp/selfie_segmenter.tflite", "mp/face_landmarker.task"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
