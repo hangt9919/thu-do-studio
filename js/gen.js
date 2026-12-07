@@ -4,9 +4,31 @@
 window.GEN = (() => {
   const GRADIO = "https://cdn.jsdelivr.net/npm/@gradio/client@2.7.2/dist/index.min.js";
   let mod = null;
+  // iPhone Safari: a Blob read back from IndexedDB can go out EMPTY in a form upload. The Space then gets a 0-byte
+  // file and only answers "An error occurred" (every source fails the same way). So every Blob is first copied into
+  // memory as a named File, and an upload that fails is reported with its real reason instead of being ignored.
+  const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" };
+  async function fresh(b) {
+    let buf;
+    try { buf = await b.arrayBuffer(); } catch (e) { throw new Error("Điện thoại không đọc lại được ảnh đã lưu. Xóa bộ này, chọn lại ảnh rồi tạo lại."); }
+    if (!buf.byteLength) throw new Error("Ảnh đã lưu bị rỗng (lỗi Safari). Xóa bộ này, chọn lại ảnh rồi tạo lại.");
+    const type = b.type || "image/jpeg";
+    return new File([buf], "input." + (EXT[type] || "jpg"), { type });
+  }
+  async function prep(v) {
+    if (v instanceof Blob) return fresh(v);
+    if (Array.isArray(v)) return Promise.all(v.map(prep));
+    if (v && typeof v === "object") { const o = {}; for (const k in v) o[k] = await prep(v[k]); return o; }
+    return v;
+  }
   const client = async (space, token) => {
     mod = mod || await import(GRADIO);
-    return mod.Client.connect(space, token ? { hf_token: token } : {});
+    const c = await mod.Client.connect(space, token ? { hf_token: token } : {});
+    const up = c.upload_files.bind(c);
+    c.upload_files = async (...a) => { const r = await up(...a); if (r && r.error) throw new Error("tải ảnh lên lỗi: " + String(r.error).slice(0, 120)); return r; };
+    const pr = c.predict.bind(c);
+    c.predict = async (ep, data) => pr(ep, await prep(data));
+    return c;
   };
 
   const STYLES = {
@@ -15,18 +37,18 @@ window.GEN = (() => {
     tet: ["Tết / lễ hội", "a Vietnamese Lunar New Year look"], di_bien: ["Đi biển", "a beach vacation look"],
   };
   const MOTIONS = {
-    xoay: ["Xoay nhẹ khoe dáng", "She slowly turns her body left then right to show the outfit, then faces the camera and smiles softly."],
+    xoay: ["Xoay nhẹ khoe dáng", "She slowly turns her body a little to the left then a little to the right (only about 30 degrees) to show the outfit, then smiles softly at the camera."],
     buoc: ["Bước tới camera", "She walks slowly toward the camera with a natural model walk, then stops and poses."],
-    xoe: ["Xoay một vòng", "She does one graceful full spin so the skirt flows, then stops facing the camera."],
+    xoe: ["Đung đưa khoe váy", "She gently sways her hips side to side so the skirt flows and swings, then smiles at the camera."],
     tao_dang: ["Đổi 2–3 dáng", "She changes between two or three natural fashion poses: hand on hip, looking down at the outfit, then looking at the camera."],
     chinh_ao: ["Chỉnh áo, vuốt tóc", "She lightly adjusts the outfit and tucks her hair behind her ear, then looks at the camera with a gentle smile."],
   };
   const KIND = { ao: ["Top", "upper_body", "top"], duoi: ["Bottom", "lower_body", "bottoms"], dam: ["Dress/Suit", "dresses", "dress"], dai: ["Dress/Suit", "dresses", "long floor-length dress"] };
-  const NEG = "bright tones, overexposed, static, blurred details, subtitles, worst quality, low quality, ugly, extra fingers, poorly drawn hands, poorly drawn face, deformed, changing clothes, changing pattern, watermark, text";
+  const NEG = "bright tones, overexposed, static, blurred details, subtitles, worst quality, low quality, ugly, extra fingers, poorly drawn hands, poorly drawn face, deformed, changing clothes, changing pattern, watermark, text, back view, turning around, spinning, back of head, face hidden by hair, faceless, dark face";
 
   const videoPrompt = m => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
-    (MOTIONS[m] || MOTIONS.xoay)[1] + " Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people.";
-  const part2Prompt = m => { const ks = Object.keys(MOTIONS); const m2 = ks[(ks.indexOf(m) + 2) % ks.length]; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
+    (MOTIONS[m] || MOTIONS.xoay)[1] + " Her face stays toward the camera and clearly visible the whole time: she never turns around, never turns her back and never hides her face. Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people.";
+  const part2Prompt = m => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
 
   const isQuota = e => /quota|zerogpu|exceeded|429|rate limit|too many|limit: 0|resource_exhausted|gpu task aborted/i.test(String(e && (e.message || e.title || e)) + JSON.stringify(e || {}));
   const errText = e => (e && (e.message || e.title)) || String(e);
