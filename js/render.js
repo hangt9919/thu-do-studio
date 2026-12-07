@@ -191,7 +191,10 @@ window.RENDER = (() => {
     rec.stop(); await done;
     stream.getTracks().forEach(t => t.stop());
     const type = (rec.mimeType || mime || "video/webm").split(";")[0];
-    return new Blob(chunks, { type });
+    const blob = new Blob(chunks, { type });
+    // a hidden or covered window can record nothing: never save an empty video as finished
+    if (blob.size < 20000) throw new Error("Không quay được video: trang đang bị ẩn hoặc bị cửa sổ khác che. Để trang này mở trên màn hình rồi bấm Ghép lại.");
+    return blob;
   }
 
   // job.outfits[i].clips = [Blob, Blob?]; returns [{name, blob}]

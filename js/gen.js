@@ -51,8 +51,9 @@ window.GEN = (() => {
   // Meta AI (meta.ai) image-to-video prompt approved by the user on 2026-12-07: static full-body camera, real fabric, calm, silent.
   const metaPrompt = () => "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
     "The camera is completely static on a tripod: no zoom, no push-in, no camera movement at all. Keep the same full-body framing for the whole video, from head to feet, the whole outfit always visible. " +
-    "The woman stands in place and moves only a little, naturally: she shifts her weight from one foot to the other, lightly touches the side of her outfit with one hand so the fabric moves a bit, then rests her hands. " +
-    "No swaying, no dancing, no turning. Lips stay closed, she does not talk. " +
+    "The woman stands calmly in place with both arms relaxed down at her sides for the whole video. Her hands never touch, hold, lift or pull the outfit. " +
+    "Only tiny natural movements: gentle breathing, one slow shift of weight from one foot to the other, a soft blink and a small smile, the fabric moving very slightly. " +
+    "No swaying, no dancing, no turning, no posing. Lips stay closed, she does not talk. " +
     "Keep the outfit exactly as in the photo: same color, same fabric, same details, no added sparkle, glitter, glow or light effects. " +
     "Same face, same hair, same room, natural daylight, realistic.";
   const part2Prompt = m => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };

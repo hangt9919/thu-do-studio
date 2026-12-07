@@ -193,7 +193,7 @@
       }
       const need = job.outfits.map((o, i) => o.clips.length ? 0 : i + 1).filter(Boolean);
       job.waitClips = need.length > 0;
-      if (job.waitClips) { await log(`Ảnh mặc đồ xong. Chờ bạn tải clip cho bộ ${need.join(", ")} (làm ở Google Flow theo các bước bên dưới).`); return; }
+      if (job.waitClips) { await log(`Ảnh mặc đồ xong. Chờ bạn tải clip cho bộ ${need.join(", ")} (làm ở Meta AI hoặc Google Flow theo các bước bên dưới).`); return; }
       if (!job.text || !job.caption) {
         const t = await GEN.writeText(job, KEYS, log);
         if (!job.text) job.text = t.line; if (!job.caption) job.caption = t.caption; await save();
