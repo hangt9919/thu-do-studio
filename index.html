@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Playfair+Display:wght@700&display=swap&subset=vietnamese" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header>
@@ -62,6 +62,7 @@
 
     <label>Phong cách</label><select id="style"></select>
     <label class="check"><input type="checkbox" id="acc" checked> Thêm giày, trang sức, túi hợp bộ đồ (AI, mỗi bộ tốn ~30 giây lượt HF; giữ nguyên gương mặt)</label>
+    <label class="check"><input type="checkbox" id="sun" checked> Đeo kính râm (che mắt, video AI đỡ lỗi mắt)</label>
     <label>Video lấy từ đâu</label>
     <select id="vsrc"><option value="auto">App tự làm bằng AI free (5 phút/ngày, dễ hết lượt)</option>
       <option value="tay">Tôi tự làm clip ở Meta AI / Google Flow / Kling… rồi tải lên</option></select>
@@ -94,12 +95,12 @@
 <div class="busy" id="busy" hidden>Đang tạo… giữ trang này mở, đừng khóa màn hình hay chuyển app</div>
 <div class="toast" id="toast"></div>
 <input type="file" id="picker" hidden>
-<script src="js/store.js?v=10"></script>
-<script src="js/gen.js?v=10"></script>
-<script src="js/render.js?v=10"></script>
-<script src="js/bg.js?v=10"></script>
-<script src="js/face.js?v=10"></script>
-<script src="js/app.js?v=10"></script>
+<script src="js/store.js?v=11"></script>
+<script src="js/gen.js?v=11"></script>
+<script src="js/render.js?v=11"></script>
+<script src="js/bg.js?v=11"></script>
+<script src="js/face.js?v=11"></script>
+<script src="js/app.js?v=11"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>
 </html>
