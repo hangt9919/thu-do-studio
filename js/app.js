@@ -242,7 +242,8 @@
         <div class="slot"><span class="ttl">Ảnh mặc đồ${o.plain ? " (có phụ kiện)" : ""}</span>${o.look ? `<img src="${url(o.look)}"><div class="btns"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>${st === "dang_tao" ? "" : o.plain ? `<button class="small" data-acc="redo" data-i="${i}">Làm lại phụ kiện</button><button class="small" data-acc="off" data-i="${i}">Bỏ phụ kiện</button>` : `<button class="small" data-acc="add" data-i="${i}">Thêm phụ kiện</button>`}</div>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
         <div class="slot"><span class="ttl">Video${o.own ? " (clip của bạn)" : o.still ? " (ảnh chuyển động)" : ""}</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") +
           `<div class="btns">${j.vsrc === "tay" || o.own ? "" : `<button class="small" data-redo="clips" data-i="${i}">Làm lại bằng AI</button>`}<button class="small" data-up="clips" data-i="${i}">Thay bằng clip của tôi</button></div>`
-          : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}</div>
+          : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}
+          ${o.look && st !== "dang_tao" ? `<div class="mlink slotlink"><input type="url" placeholder="Dán link Meta AI (meta.ai/share/...)" inputmode="url"><button class="small main" data-mlink="${i}">Lấy video Meta</button></div>` : ""}</div>
       </div>
       ${o.look && (!o.clips.length || o.still) && st !== "dang_tao" ? `<div class="flow meta">
         <b>Làm clip bằng Meta AI (free, đăng nhập Facebook cá nhân, khoảng 3–4 lần/ngày)</b>
@@ -250,7 +251,7 @@
           <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
           <li><button class="small" data-meta="${i}">Copy câu lệnh + mở Meta AI</button> <span class="muted">(câu lệnh đã duyệt: máy quay đứng yên, thấy cả người, không zoom, không lấp lánh, không lắc, không nói)</span></li>
           <li>Trong Meta AI (web <a href="https://www.meta.ai/" target="_blank" rel="noopener">meta.ai</a> hoặc app Meta AI) → bấm <b>+</b> chọn ảnh mặc đồ → dán câu lệnh → gửi → chờ khoảng 40 giây → mở video đẹp hơn → bấm <b>Chia sẻ</b> → <b>Sao chép liên kết</b>. <span class="muted">Đừng bấm "Tải xuống" của Meta: bản đó dính logo.</span></li>
-          <li>Dán link vào đây: <span class="mlink"><input type="url" id="ml-${i}" placeholder="https://www.meta.ai/share/..." inputmode="url"><button class="small main" data-mlink="${i}">Lấy video (không logo)</button></span>
+          <li>Dán link vào đây: <span class="mlink"><input type="url" placeholder="https://www.meta.ai/share/..." inputmode="url"><button class="small main" data-mlink="${i}">Lấy video (không logo)</button></span>
             <span class="muted">Hoặc nếu đã có file: <button class="small" data-up="clips" data-src="meta" data-i="${i}">Tải clip Meta lên</button>. App bỏ tiếng gốc và ghép chữ.</span></li>
         </ol></div>
       <div class="flow">
@@ -301,7 +302,7 @@
       if (j.outfits.every(x => x.look && x.clips.length)) { toast("Đã nhận clip, đang ghép…"); run(j.id); } else loadJobs();
     }
     box.querySelectorAll("[data-mlink]").forEach(b => b.onclick = async () => {
-      const i = +b.dataset.mlink, inp = $("#ml-" + i), link = inp.value.trim();
+      const i = +b.dataset.mlink, inp = b.parentElement.querySelector("input"), link = inp.value.trim();
       if (!link) { inp.focus(); return toast("Dán link chia sẻ Meta AI vào ô trước nhé"); }
       b.disabled = true; const old = b.textContent; b.textContent = "Đang lấy video…";
       try {
@@ -341,6 +342,23 @@
     $("#reuse").onclick = () => { model = j.model; SELM = null; $("#modelDrop").innerHTML = `<img src="${url(model)}">`; $("#modelTag").textContent = "Người mẫu của bộ " + j.name; $("#newCard").scrollIntoView({ behavior: "smooth" }); };
     $("#del").onclick = async () => { if (!confirm("Xóa hẳn bộ này?")) return; await DB.delJob(j.id); SEL = null; loadJobs(); };
   }
+
+  // ---------------------------------------------------------------- Meta AI link → download only (no job)
+  $("#metaDl").onclick = async () => {
+    const b = $("#metaDl"), inp = $("#metaUrl"), out = $("#metaOut"), link = inp.value.trim();
+    if (!link) { inp.focus(); return toast("Dán link chia sẻ Meta AI vào ô trước nhé"); }
+    b.disabled = true; b.textContent = "Đang tải…"; out.innerHTML = "";
+    try {
+      const files = await GEN.metaLink(link);
+      out.innerHTML = files.map((f, n) => `<div class="final"><video src="${url(f)}" controls playsinline loop></video>
+        <a class="btnlink" href="${url(f)}" download="${esc(f.name)}">⬇ Lưu video ${files.length > 1 ? n + 1 : ""}</a>
+        ${navigator.canShare && navigator.canShare({ files: [f] }) ? `<button class="small" data-share="${n}">Chia sẻ / lưu vào Ảnh</button>` : ""}</div>`).join("");
+      out.querySelectorAll("[data-share]").forEach(x => x.onclick = () => navigator.share({ files: [files[+x.dataset.share]] }).catch(() => {}));
+      const a = out.querySelector("a[download]"); if (a) a.click();
+      toast(files.length > 1 ? `Có ${files.length} video, đã lưu video 1. Bấm "Lưu video" để lưu cái khác` : "Đã tải video về máy", 4000);
+    } catch (e) { toast(e.message, 5000); }
+    b.disabled = false; b.textContent = "Tải video";
+  };
 
   // ---------------------------------------------------------------- init
   (async () => {
