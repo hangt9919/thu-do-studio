@@ -252,7 +252,9 @@
         <b>Làm clip bằng Meta AI (free, đăng nhập Facebook cá nhân, khoảng 3–4 lần/ngày)</b>
         <ol>
           <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
-          <li><button class="small" data-meta="${i}">Copy câu lệnh + mở Meta AI</button> <span class="muted">(câu lệnh đã duyệt: máy quay đứng yên, thấy cả người, không zoom, không lấp lánh, không lắc, không nói)</span></li>
+          <li>Câu lệnh cho Meta AI <span class="muted">(sửa được nếu muốn)</span>:
+            <textarea class="mprompt" id="mp-${i}" rows="6">${esc(GEN.metaPrompt(sunOf(j, o), o.kind))}</textarea>
+            <button class="small main" data-mcopy="${i}">Copy câu lệnh</button> <button class="small" data-meta="${i}">Copy + mở Meta AI</button></li>
           <li>Trong Meta AI (web <a href="https://www.meta.ai/" target="_blank" rel="noopener">meta.ai</a> hoặc app Meta AI) → bấm <b>+</b> chọn ảnh mặc đồ → dán câu lệnh → gửi → chờ khoảng 40 giây → mở video đẹp hơn → bấm <b>Chia sẻ</b> → <b>Sao chép liên kết</b>. <span class="muted">Đừng bấm "Tải xuống" của Meta: bản đó dính logo.</span></li>
           <li>Dán link vào đây: <span class="mlink"><input type="url" placeholder="https://www.meta.ai/share/..." inputmode="url"><button class="small main" data-mlink="${i}">Lấy video (không logo)</button></span>
             <span class="muted">Hoặc nếu đã có file: <button class="small" data-up="clips" data-src="meta" data-i="${i}">Tải clip Meta lên</button>. App bỏ tiếng gốc và ghép chữ.</span></li>
@@ -332,8 +334,17 @@
       const p = GEN.videoPrompt(j.motion, j.outfits.some(o => sunOf(j, o))) + " Vertical 9:16.";
       try { await navigator.clipboard.writeText(p); toast("Đã copy câu lệnh, dán vào Flow"); } catch (e) { window.prompt("Copy câu lệnh này:", p); }
     });
+    const mtext = i => { const t = box.querySelector(`#mp-${i}`); return t ? t.value.trim() : GEN.metaPrompt(sunOf(j, j.outfits[i]), j.outfits[i].kind); };
+    box.querySelectorAll("[data-mcopy]").forEach(b => b.onclick = async () => {
+      const t = box.querySelector(`#mp-${b.dataset.mcopy}`), p = mtext(+b.dataset.mcopy);
+      try { await navigator.clipboard.writeText(p); toast("Đã copy câu lệnh, dán vào Meta AI"); }
+      catch (e) {   // no clipboard permission: select the text and try the old copy command
+        let ok = false; if (t) { t.focus(); t.select(); t.setSelectionRange(0, t.value.length); try { ok = document.execCommand("copy"); } catch (x) {} }
+        toast(ok ? "Đã copy câu lệnh, dán vào Meta AI" : "Đã chọn sẵn câu lệnh: bấm giữ → Sao chép", 3500);
+      }
+    });
     box.querySelectorAll("[data-meta]").forEach(b => b.onclick = () => {
-      const p = GEN.metaPrompt(j.outfits.some(o => sunOf(j, o)));
+      const p = mtext(+b.dataset.meta);
       let copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(p) : Promise.reject();
       const w = window.open("https://www.meta.ai/", "_blank"); if (w) try { w.opener = null; } catch (e) {}
       copied.then(() => toast("Đã copy câu lệnh, dán vào Meta AI", 3500)).catch(() => window.prompt("Copy câu lệnh này rồi dán vào Meta AI:", p));

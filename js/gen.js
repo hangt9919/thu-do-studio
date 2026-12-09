@@ -49,14 +49,17 @@ window.GEN = (() => {
   const SUN = " She wears the same dark sunglasses over her eyes the whole time; the sunglasses never come off and never change.";
   const videoPrompt = (m, sun) => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
     (MOTIONS[m] || MOTIONS.xoay)[1] + " Her face stays toward the camera and clearly visible the whole time: she never turns around, never turns her back and never hides her face. Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people." + (sun ? SUN : "");
-  // Meta AI (meta.ai) image-to-video prompt approved by the user on 2026-12-07: static full-body camera, real fabric, calm, silent.
-  const metaPrompt = sun => "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
-    "The camera is completely static on a tripod: no zoom, no push-in, no camera movement at all. Keep the same full-body framing for the whole video, from head to feet, the whole outfit always visible. " +
-    "The woman stands calmly in place with both arms relaxed down at her sides for the whole video. Her hands never touch, hold, lift or pull the outfit. " +
-    "Only tiny natural movements: gentle breathing, one slow shift of weight from one foot to the other, a small calm smile, the fabric moving very slightly. " +
-    "No swaying, no dancing, no turning, no posing. Lips stay closed, she does not talk. " +
-    "Keep the outfit exactly as in the photo: same color, same fabric, same details, no added sparkle, glitter, glow or light effects. " +
+  // Meta AI (meta.ai) image-to-video prompt, in the user's own wording (2026-12-09): static full-body camera, small natural
+  // moves, one light touch of the skirt, silent. kind = outfit kind (dam/dai → "dress", else "outfit").
+  const metaPrompt = (sun, kind) => {
+    const w = kind === "dam" || kind === "dai" ? "dress" : "outfit", part = w === "dress" ? "the skirt" : "the outfit";
+    return "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
+    "The camera is completely static on a tripod: no zoom, no push-in, no camera movement at all. Keep the same full-body framing for the whole video, from head to feet, the whole " + w + " always visible. " +
+    "The woman stands in place and moves only a little, naturally: she shifts her weight from one foot to the other, lightly touches the side of " + part + " with one hand so the fabric moves a bit, then rests her hands. " +
+    "No swaying, no dancing, no turning. Lips stay closed, she does not talk. " +
+    "Keep the " + w + " exactly as in the photo: same color, same fabric, same details, no added sparkle, glitter, glow or light effects. " +
     "Same face, same hair, same room, natural daylight, realistic." + (sun ? SUN : "");
+  };
   const part2Prompt = (m, sun) => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2, sun) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
 
   const isQuota = e => /quota|zerogpu|exceeded|429|rate limit|too many|limit: 0|resource_exhausted|gpu task aborted/i.test(String(e && (e.message || e.title || e)) + JSON.stringify(e || {}));
