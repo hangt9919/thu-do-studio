@@ -84,3 +84,4 @@ label.check{display:flex;gap:8px;align-items:center;color:var(--ink)}
 .metaout .final{display:flex;flex-direction:column;gap:6px;width:180px}
 .metaout video{width:100%;border-radius:8px;background:#000}
 .metaout .btnlink{display:block;text-align:center;padding:8px;border-radius:8px;background:var(--wine);color:#fff;text-decoration:none;font-weight:600}
+.flow textarea.mprompt{font-size:13px;line-height:1.4;margin:6px 0;min-height:120px}
