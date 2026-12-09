@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Playfair+Display:wght@700&display=swap&subset=vietnamese" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header>
@@ -78,6 +78,12 @@
   </section>
 
   <section class="col">
+    <div class="card" id="metaCard">
+      <h2>Tải video Meta AI (không logo)</h2>
+      <p class="muted">Trên Meta AI: mở video → <b>Chia sẻ</b> → <b>Sao chép liên kết</b> → dán vào đây. Không cần tạo bộ đồ.</p>
+      <div class="mlink"><input type="url" id="metaUrl" placeholder="https://www.meta.ai/share/..." inputmode="url"><button class="main" id="metaDl">Tải video</button></div>
+      <div id="metaOut" class="metaout"></div>
+    </div>
     <div class="card">
       <h2>Danh sách</h2>
       <div class="jobs" id="jobs"><span class="muted">Chưa có bộ nào.</span></div>
@@ -88,12 +94,12 @@
 <div class="busy" id="busy" hidden>Đang tạo… giữ trang này mở, đừng khóa màn hình hay chuyển app</div>
 <div class="toast" id="toast"></div>
 <input type="file" id="picker" hidden>
-<script src="js/store.js?v=9"></script>
-<script src="js/gen.js?v=9"></script>
-<script src="js/render.js?v=9"></script>
-<script src="js/bg.js?v=9"></script>
-<script src="js/face.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/store.js?v=10"></script>
+<script src="js/gen.js?v=10"></script>
+<script src="js/render.js?v=10"></script>
+<script src="js/bg.js?v=10"></script>
+<script src="js/face.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>
 </html>

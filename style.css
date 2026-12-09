@@ -76,3 +76,11 @@ label.check{display:flex;gap:8px;align-items:center;color:var(--ink)}
 
 .flow .mlink{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
 .flow .mlink input{flex:1;min-width:180px;margin:0}
+.slot .slotlink{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.slot .slotlink input{width:100%;min-width:0;margin:0;font-size:13px;padding:6px 8px;box-sizing:border-box}
+#metaCard .mlink{display:flex;gap:6px;flex-wrap:wrap}
+#metaCard .mlink input{flex:1;min-width:180px;margin:0}
+.metaout{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.metaout .final{display:flex;flex-direction:column;gap:6px;width:180px}
+.metaout video{width:100%;border-radius:8px;background:#000}
+.metaout .btnlink{display:block;text-align:center;padding:8px;border-radius:8px;background:var(--wine);color:#fff;text-decoration:none;font-weight:600}
