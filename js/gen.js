@@ -224,5 +224,29 @@ window.GEN = (() => {
     } finally { RENDER.drop(v); }
   }
 
-  return { STYLES, MOTIONS, KIND, tryon, accessories, accPrompt, videoAI, chain, videoPrompt, metaPrompt, part2Prompt, writeText, lastFrame, isQuota };
+  // Meta AI share link (meta.ai/share/...) → the original mp4 files. Both the share page and fbcdn answer with
+  // "Access-Control-Allow-Origin: *", so the browser can read them directly. The original file has no logo
+  // (only Meta's own "Tải xuống" button adds one).
+  async function metaLink(link) {
+    link = String(link || "").trim().match(/https?:\/\/[^\s]+/)?.[0] || "";
+    if (!/^https:\/\/(www\.)?meta\.ai\//.test(link)) throw new Error("Link phải bắt đầu bằng https://www.meta.ai/ (bấm Chia sẻ → Sao chép liên kết)");
+    let html;
+    try { html = await fetch(link, { referrerPolicy: "no-referrer" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }); }
+    catch (e) { throw new Error("Không mở được link Meta (" + e.message + "). Kiểm tra mạng hoặc link chia sẻ."); }
+    const urls = [...new Set((html.match(/https:[^"\s]*?\.mp4[^"\s]*/g) || []).map(u => u
+      .replace(/\\u0026/g, "&").replace(/\\u0025/g, "%").replace(/\\u003[dD]/g, "=").replace(/\\\//g, "/").replace(/\\+$/, "").replace(/&amp;/g, "&")))];
+    if (!urls.length) throw new Error("Không thấy video trong link này. Link phải là link chia sẻ của 1 video Meta AI.");
+    const id = (link.split("?")[0].split("/").filter(Boolean).pop() || "meta").replace(/[^\w-]/g, "");
+    const files = [];
+    for (const [n, u] of urls.entries()) {
+      try {
+        const b = await fetch(u, { referrerPolicy: "no-referrer" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); });
+        if (b.size > 20000) files.push(new File([b], `meta-${id}-${n + 1}.mp4`, { type: "video/mp4" }));
+      } catch (e) { console.warn("meta video", n, e); }
+    }
+    if (!files.length) throw new Error("Thấy video nhưng tải không được (link video có thể đã hết hạn, mở lại link chia sẻ rồi thử lại).");
+    return files;
+  }
+
+  return { STYLES, MOTIONS, KIND, metaLink, tryon, accessories, accPrompt, videoAI, chain, videoPrompt, metaPrompt, part2Prompt, writeText, lastFrame, isQuota };
 })();

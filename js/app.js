@@ -249,8 +249,9 @@
         <ol>
           <li><button class="small" data-save="${i}">Lưu ảnh mặc đồ</button> <span class="muted">vào máy / thư viện ảnh</span></li>
           <li><button class="small" data-meta="${i}">Copy câu lệnh + mở Meta AI</button> <span class="muted">(câu lệnh đã duyệt: máy quay đứng yên, thấy cả người, không zoom, không lấp lánh, không lắc, không nói)</span></li>
-          <li>Trong Meta AI (web <a href="https://www.meta.ai/" target="_blank" rel="noopener">meta.ai</a> hoặc app Meta AI) → bấm <b>+</b> chọn ảnh mặc đồ → dán câu lệnh → gửi → chờ khoảng 40 giây → mở video → <b>Tải xuống</b>. Ra 2 bản thì chọn bản đẹp hơn.</li>
-          <li><button class="small main" data-up="clips" data-src="meta" data-i="${i}">Tải clip Meta lên</button> <span class="muted">app bỏ tiếng gốc và ghép chữ</span></li>
+          <li>Trong Meta AI (web <a href="https://www.meta.ai/" target="_blank" rel="noopener">meta.ai</a> hoặc app Meta AI) → bấm <b>+</b> chọn ảnh mặc đồ → dán câu lệnh → gửi → chờ khoảng 40 giây → mở video đẹp hơn → bấm <b>Chia sẻ</b> → <b>Sao chép liên kết</b>. <span class="muted">Đừng bấm "Tải xuống" của Meta: bản đó dính logo.</span></li>
+          <li>Dán link vào đây: <span class="mlink"><input type="url" id="ml-${i}" placeholder="https://www.meta.ai/share/..." inputmode="url"><button class="small main" data-mlink="${i}">Lấy video (không logo)</button></span>
+            <span class="muted">Hoặc nếu đã có file: <button class="small" data-up="clips" data-src="meta" data-i="${i}">Tải clip Meta lên</button>. App bỏ tiếng gốc và ghép chữ.</span></li>
         </ol></div>
       <div class="flow">
         <b>Hoặc làm clip bằng Google Flow (free 50 credit/ngày, tài khoản cá nhân)</b>
@@ -289,12 +290,25 @@
       const kind = b.dataset.up, f = (await pick(kind === "look" ? "image/*" : "video/*"))[0]; if (!f) return;
       const o = j.outfits[+b.dataset.i];
       if (kind === "look") { o.look = await shrink(f, 2400); o.plain = null; o.accDone = true; if (!o.own) o.clips = []; }
-      else {
-        try { const v = await RENDER.vid(f); RENDER.drop(v); } catch (e) { return toast("Máy này không mở được clip đó. Tải bản .mp4 từ Flow nhé.", 4000); }
-        o.clips = [f]; o.own = true; o.ownSrc = b.dataset.src || "khac"; o.still = false;
-      }
+      else return useClip(o, f, b.dataset.src || "khac");
       j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j);
       if (j.outfits.every(x => x.look && x.clips.length)) { toast("Đã nhận clip, đang ghép…"); run(j.id); } else loadJobs();
+    });
+    async function useClip(o, f, src) {
+      try { const v = await RENDER.vid(f); RENDER.drop(v); } catch (e) { return toast("Máy này không mở được clip đó. Tải bản .mp4 nhé.", 4000); }
+      o.clips = [f]; o.own = true; o.ownSrc = src; o.still = false;
+      j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j);
+      if (j.outfits.every(x => x.look && x.clips.length)) { toast("Đã nhận clip, đang ghép…"); run(j.id); } else loadJobs();
+    }
+    box.querySelectorAll("[data-mlink]").forEach(b => b.onclick = async () => {
+      const i = +b.dataset.mlink, inp = $("#ml-" + i), link = inp.value.trim();
+      if (!link) { inp.focus(); return toast("Dán link chia sẻ Meta AI vào ô trước nhé"); }
+      b.disabled = true; const old = b.textContent; b.textContent = "Đang lấy video…";
+      try {
+        const files = await GEN.metaLink(link);
+        if (files.length > 1) toast(`Link có ${files.length} video, app lấy video 1`, 3500);
+        await useClip(j.outfits[i], files[0], "meta");
+      } catch (e) { toast(e.message, 5000); b.disabled = false; b.textContent = old; }
     });
     box.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
       const i = +b.dataset.save, blob = j.outfits[i].look, name = `anh-mac-do-${i + 1}.${blob.type.includes("png") ? "png" : "jpg"}`;
