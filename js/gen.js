@@ -46,17 +46,18 @@ window.GEN = (() => {
   const KIND = { ao: ["Top", "upper_body", "top"], duoi: ["Bottom", "lower_body", "bottoms"], dam: ["Dress/Suit", "dresses", "dress"], dai: ["Dress/Suit", "dresses", "long floor-length dress"] };
   const NEG = "bright tones, overexposed, static, blurred details, subtitles, worst quality, low quality, ugly, extra fingers, poorly drawn hands, poorly drawn face, deformed, changing clothes, changing pattern, watermark, text, back view, turning around, spinning, back of head, face hidden by hair, faceless, dark face";
 
-  const videoPrompt = m => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
-    (MOTIONS[m] || MOTIONS.xoay)[1] + " Her face stays toward the camera and clearly visible the whole time: she never turns around, never turns her back and never hides her face. Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people.";
+  const SUN = " She wears the same dark sunglasses over her eyes the whole time; the sunglasses never come off and never change.";
+  const videoPrompt = (m, sun) => "Realistic vertical phone video of the woman in the image, filmed by a friend in a fashion shop lookbook style. " +
+    (MOTIONS[m] || MOTIONS.xoay)[1] + " Her face stays toward the camera and clearly visible the whole time: she never turns around, never turns her back and never hides her face. Keep her face, hairstyle and the outfit exactly the same as the image: same colors, same prints, same length, nothing added or removed. Camera almost static. Natural light, natural fabric movement. No text, no logos, no extra people." + (sun ? SUN : "");
   // Meta AI (meta.ai) image-to-video prompt approved by the user on 2026-12-07: static full-body camera, real fabric, calm, silent.
-  const metaPrompt = () => "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
+  const metaPrompt = sun => "Animate this photo into a realistic vertical 9:16 fashion try-on video, like a real phone video of a model showing an outfit. " +
     "The camera is completely static on a tripod: no zoom, no push-in, no camera movement at all. Keep the same full-body framing for the whole video, from head to feet, the whole outfit always visible. " +
     "The woman stands calmly in place with both arms relaxed down at her sides for the whole video. Her hands never touch, hold, lift or pull the outfit. " +
-    "Only tiny natural movements: gentle breathing, one slow shift of weight from one foot to the other, a soft blink and a small smile, the fabric moving very slightly. " +
+    "Only tiny natural movements: gentle breathing, one slow shift of weight from one foot to the other, a small calm smile, the fabric moving very slightly. " +
     "No swaying, no dancing, no turning, no posing. Lips stay closed, she does not talk. " +
     "Keep the outfit exactly as in the photo: same color, same fabric, same details, no added sparkle, glitter, glow or light effects. " +
-    "Same face, same hair, same room, natural daylight, realistic.";
-  const part2Prompt = m => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
+    "Same face, same hair, same room, natural daylight, realistic." + (sun ? SUN : "");
+  const part2Prompt = (m, sun) => { const m2 = m === "tao_dang" ? "chinh_ao" : "tao_dang"; return videoPrompt(m2, sun) + " At the end she smoothly returns to exactly the starting pose of the final frame target, so the video can loop."; };
 
   const isQuota = e => /quota|zerogpu|exceeded|429|rate limit|too many|limit: 0|resource_exhausted|gpu task aborted/i.test(String(e && (e.message || e.title || e)) + JSON.stringify(e || {}));
   const errText = e => (e && (e.message || e.title)) || String(e);
@@ -114,8 +115,11 @@ window.GEN = (() => {
     tet: "elegant low heels, gold drop earrings, a gold bracelet and a small clutch",
     di_bien: "flat sandals, small shell earrings and a woven straw bag",
   };
-  const accPrompt = style => "Add matching accessories to this exact photo: " + (ACC[style] || ACC.dao_pho) +
-    ", in colors that match the outfit. Do not change her makeup, eyes or eyebrows. Keep her face, hairstyle, body, pose, the outfit (same color, same print, same shape, same length), the room and the lighting exactly the same. Photorealistic.";
+  // sun = also put on sunglasses (hides the eyes, which free AI video redraws badly); only = sunglasses alone
+  const SUNG = "stylish dark sunglasses worn properly over her eyes (opaque dark lenses, thin frame that suits the outfit)";
+  const accPrompt = (style, sun, only) => "Add " + (only ? SUNG + " to this exact photo, nothing else"
+      : "matching accessories to this exact photo: " + (ACC[style] || ACC.dao_pho) + (sun ? ", plus " + SUNG : "")) +
+    ", in colors that match the outfit. " + (sun ? "Do not change her makeup, eyebrows or lips." : "Do not change her makeup, eyes or eyebrows.") + " Keep her face, hairstyle, body, pose, the outfit (same color, same print, same shape, same length), the room and the lighting exactly the same. Photorealistic.";
   const one = r => { const d = Array.isArray(r.data[0]) ? r.data[0][0] : r.data[0]; return toBlob((d && d.image) || d); };
   const kontext = tok => async (img, p, k) => {
     if (tok && !k.hf) throw new Error("chưa có HF token");

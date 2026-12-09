@@ -9,6 +9,7 @@
   const url = b => { if (!b) return ""; if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
 
   function toast(t, ms = 2400) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), ms); }
+  const sunOf = (j, o) => o.sun !== undefined ? !!o.sun : !!j.sun;   // sunglasses: per outfit, else the job default
   function pick(accept, multiple) { return new Promise(res => { const p = $("#picker"); p.accept = accept; p.multiple = !!multiple; p.value = ""; p.onchange = () => res([...p.files]); p.click(); }); }
   async function shrink(file, max = 2048) {   // images → JPEG ≤ max px (keeps uploads light)
     const bm = await createImageBitmap(file);
@@ -133,7 +134,7 @@
       $("#cfg").hidden = false; $("#cfg").scrollIntoView({ behavior: "smooth" }); return;
     }
     const job = { id: Date.now(), created: new Date().toLocaleString("vi-VN"), name: $("#name").value.trim() || "Bộ sưu tập mới",
-      style: $("#style").value, acc: $("#acc").checked, motion: $("#motion").value, length: $("#length").value, format: fmt, vsrc,
+      style: $("#style").value, acc: $("#acc").checked, sun: $("#sun").checked, motion: $("#motion").value, length: $("#length").value, format: fmt, vsrc,
       text: $("#text").value.trim(), caption: "", approved: false, log: [], model,
       outfits: outs.map(o => ({ main: o.main, kind: o.kind, note: o.note, look: null, clips: [] })), finals: [] };
     await DB.putJob(job);
@@ -167,24 +168,26 @@
           try { const f = await FACE.keep(job.model, r.blob); if (f) { o.look = f; await log(`Bộ ${i + 1}: đã dán lại gương mặt từ ảnh mẫu`); } } catch (e) { console.warn(e); }
           await save();
         }
-        if ((job.acc || o.wantAcc) && !o.accDone) {   // shoes, jewellery, bag + makeup; the model's own face is put back
-          const r = await GEN.chain(GEN.accessories, `Bộ ${i + 1} phụ kiện`, [o.look, GEN.accPrompt(job.style), KEYS], log);
+        const sun = sunOf(job, o);
+        if ((job.acc || o.wantAcc || sun) && !o.accDone) {   // shoes, jewellery, bag + makeup; the model's own face is put back
+          const r = await GEN.chain(GEN.accessories, `Bộ ${i + 1} phụ kiện`, [o.look, GEN.accPrompt(job.style, sun, sun && !job.acc && !o.wantAcc), KEYS], log);
           if (r.blob) {
             let img = r.blob;
-            try { const f = await FACE.keep(job.model, r.blob); if (f) { img = f; await log(`Bộ ${i + 1}: đã giữ lại gương mặt theo ảnh mẫu`); } } catch (e) { console.warn(e); }
+            // with sunglasses the face is NOT pasted back (that would paste the bare eyes over the glasses)
+            if (!sun) try { const f = await FACE.keep(job.model, r.blob); if (f) { img = f; await log(`Bộ ${i + 1}: đã giữ lại gương mặt theo ảnh mẫu`); } } catch (e) { console.warn(e); }
             o.plain = o.look; o.look = img;
           } else await log(`Bộ ${i + 1}: hết lượt phụ kiện, dùng ảnh không phụ kiện`);
           o.accDone = true; await save();
         }
         if (!o.clips.length && job.vsrc === "tay") continue;   // the user brings the clip (Flow, Kling…)
         if (!o.clips.length) {
-          const p1 = GEN.videoPrompt(job.motion);
+          const p1 = GEN.videoPrompt(job.motion, sun);
           let r = await GEN.chain(GEN.videoAI, `Bộ ${i + 1} video`, [o.look, null, p1, KEYS], log);
           if (!r.blob) { await log(`Bộ ${i + 1}: hết lượt video AI → tạm làm chuyển động ảnh (không AI). Muốn người mẫu cử động: làm clip ở Flow rồi bấm "Thay bằng clip của tôi".`); o.clips = [await RENDER.stillVideo(o.look)]; o.still = true; await save(); continue; }
           o.clips = [r.blob]; await save();
           if (job.length === "dai") {
             const last = await GEN.lastFrame(r.blob);
-            const r2 = await GEN.chain(GEN.videoAI.slice(0, 4), `Bộ ${i + 1} video phần 2`, [last, o.look, GEN.part2Prompt(job.motion), KEYS], log);
+            const r2 = await GEN.chain(GEN.videoAI.slice(0, 4), `Bộ ${i + 1} video phần 2`, [last, o.look, GEN.part2Prompt(job.motion, sun), KEYS], log);
             if (r2.blob) { o.clips.push(r2.blob); await log(`Bộ ${i + 1}: đã nối 2 đoạn thành video dài`); }
             else await log(`Bộ ${i + 1}: phần 2 hết lượt, dùng 1 đoạn`);
             await save();
@@ -239,7 +242,7 @@
       ${(j.log || []).length ? `<details ${st === "dang_tao" ? "open" : ""}><summary class="muted">Nhật ký</summary><div class="autolog">${esc(j.log.join("\n"))}</div></details>` : ""}
       ${j.outfits.map((o, i) => `<h3>Bộ ${i + 1}</h3><div class="grid3">
         <div class="slot"><span class="ttl">Bộ đồ</span><img src="${url(o.main)}"></div>
-        <div class="slot"><span class="ttl">Ảnh mặc đồ${o.plain ? " (có phụ kiện)" : ""}</span>${o.look ? `<img src="${url(o.look)}"><div class="btns"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>${st === "dang_tao" ? "" : o.plain ? `<button class="small" data-acc="redo" data-i="${i}">Làm lại phụ kiện</button><button class="small" data-acc="off" data-i="${i}">Bỏ phụ kiện</button>` : `<button class="small" data-acc="add" data-i="${i}">Thêm phụ kiện</button>`}</div>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
+        <div class="slot"><span class="ttl">Ảnh mặc đồ${o.plain ? " (có phụ kiện)" : ""}</span>${o.look ? `<img src="${url(o.look)}"><div class="btns"><button class="small" data-redo="look" data-i="${i}">Làm lại</button>${st === "dang_tao" ? "" : o.plain ? `<button class="small" data-acc="redo" data-i="${i}">Làm lại phụ kiện</button><button class="small" data-acc="off" data-i="${i}">Bỏ phụ kiện</button>` : `<button class="small" data-acc="add" data-i="${i}">Thêm phụ kiện</button>`}${st === "dang_tao" ? "" : `<button class="small" data-acc="sun" data-i="${i}">${sunOf(j, o) ? "Bỏ kính râm" : "Đeo kính râm"}</button>`}</div>` : `<div class="empty" data-up="look" data-i="${i}">Chưa có · bấm để tự tải ảnh lên</div>`}</div>
         <div class="slot"><span class="ttl">Video${o.own ? " (clip của bạn)" : o.still ? " (ảnh chuyển động)" : ""}</span>${o.clips.length ? o.clips.map(c => `<video src="${url(c)}" controls playsinline loop muted></video>`).join("") +
           `<div class="btns">${j.vsrc === "tay" || o.own ? "" : `<button class="small" data-redo="clips" data-i="${i}">Làm lại bằng AI</button>`}<button class="small" data-up="clips" data-i="${i}">Thay bằng clip của tôi</button></div>`
           : `<div class="empty" data-up="clips" data-i="${i}">${o.look ? "Chưa có · bấm để tải clip lên" : "Chờ ảnh mặc đồ"}</div>`}
@@ -281,6 +284,14 @@
     });
     box.querySelectorAll("[data-acc]").forEach(b => b.onclick = async () => {
       const o = j.outfits[+b.dataset.i], a = b.dataset.acc, vid = o.clips.length && !o.own;
+      if (a === "sun") {
+        const on = !sunOf(j, o);
+        if (!confirm((on ? "AI đeo kính râm cho người mẫu (che mắt, tốn khoảng 30 giây lượt HF)?" : "Bỏ kính râm, quay về ảnh trước đó?") + (vid ? "\nVideo của bộ này sẽ được làm lại (tốn lượt video)." : ""))) return;
+        o.sun = on; if (o.plain) { o.wantAcc = o.wantAcc || j.acc; o.look = o.plain; o.plain = null; }
+        o.accDone = !(on || j.acc || o.wantAcc);
+        if (!o.own) { o.clips = []; o.still = false; }
+        j.finals = []; j.approved = false; j.error = ""; await DB.putJob(j); run(j.id); return;
+      }
       if (!confirm((a === "off" ? "Quay về ảnh không phụ kiện?" : "AI thêm giày, trang sức, túi (tốn khoảng 30 giây lượt HF)?") + (vid ? "\nVideo của bộ này sẽ được làm lại (tốn lượt video)." : ""))) return;
       if (a === "off") { o.look = o.plain; o.plain = null; o.accDone = true; o.wantAcc = false; }
       else { if (o.plain) o.look = o.plain; o.plain = null; o.accDone = false; o.wantAcc = true; }
@@ -318,11 +329,11 @@
       const a = document.createElement("a"); a.href = url(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
     });
     box.querySelectorAll("[data-prompt]").forEach(b => b.onclick = async () => {
-      const p = GEN.videoPrompt(j.motion) + " Vertical 9:16.";
+      const p = GEN.videoPrompt(j.motion, j.outfits.some(o => sunOf(j, o))) + " Vertical 9:16.";
       try { await navigator.clipboard.writeText(p); toast("Đã copy câu lệnh, dán vào Flow"); } catch (e) { window.prompt("Copy câu lệnh này:", p); }
     });
     box.querySelectorAll("[data-meta]").forEach(b => b.onclick = () => {
-      const p = GEN.metaPrompt();
+      const p = GEN.metaPrompt(j.outfits.some(o => sunOf(j, o)));
       let copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(p) : Promise.reject();
       const w = window.open("https://www.meta.ai/", "_blank"); if (w) try { w.opener = null; } catch (e) {}
       copied.then(() => toast("Đã copy câu lệnh, dán vào Meta AI", 3500)).catch(() => window.prompt("Copy câu lệnh này rồi dán vào Meta AI:", p));

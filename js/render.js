@@ -49,7 +49,7 @@ window.RENDER = (() => {
           void main(){vec3 c=S(vec2(0.));
             vec3 b1=(S(vec2(px.x,0.))+S(vec2(-px.x,0.))+S(vec2(0.,px.y))+S(vec2(0.,-px.y)))*.25;
             vec3 b2=(S(vec2(px.x,px.y)*1.6)+S(vec2(-px.x,px.y)*1.6)+S(vec2(px.x,-px.y)*1.6)+S(vec2(-px.x,-px.y)*1.6))*.25;
-            vec3 s=c+(c-b1)*amt+(c-b2)*amt*.35;
+            vec3 s=c+(c-b1)*amt+(c-b2)*amt*.15;
             s=(s-.5)*1.04+.5; float l=dot(s,vec3(.2126,.7152,.0722)); s=mix(vec3(l),s,1.06);
             gl_FragColor=vec4(clamp(s,0.,1.),1.);}`));
         gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error("link");
@@ -91,7 +91,7 @@ window.RENDER = (() => {
     const { gl } = s;
     try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v._delogo ? delogo(v) : v); } catch (e) { return null; }
     gl.uniform2f(s.px, 1 / v.videoWidth, 1 / v.videoHeight);
-    gl.uniform1f(s.amt, Math.min(1.1, 0.55 + 0.35 * (dw / v.videoWidth)));   // a bit more when upscaling more
+    gl.uniform1f(s.amt, Math.min(0.4, 0.12 + 0.12 * (dw / v.videoWidth)));   // light only: strong sharpening made halos and a blocky face
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return s.c;
   }
@@ -157,7 +157,7 @@ window.RENDER = (() => {
     if (mime === null || !c.captureStream) throw new Error("Trình duyệt này không xuất được video (dùng Chrome hoặc Safari bản mới).");
     const g = c.getContext("2d");
     const stream = c.captureStream(FPS);
-    const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 12e6 }, mime ? { mimeType: mime } : {}));
+    const rec = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 16e6 }, mime ? { mimeType: mime } : {}));
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const done = new Promise(r => { rec.onstop = r; });
     const total = scenes.reduce((a, s) => a + s.dur, 0);
